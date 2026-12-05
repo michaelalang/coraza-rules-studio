@@ -197,6 +197,12 @@
   font-weight: var(--pf-t--global--font--weight--body--bold, 700);
 }
 
+.studio-file-menu > [data-action="merge-files"] {
+  justify-content: flex-start;
+  margin-block-start: var(--pf-t--global--spacer--xs);
+  border-block-start: var(--pf-t--global--border--width--box--default, 1px) solid var(--pf-t--global--border--color--default);
+}
+
 .studio-nav-toggle {
   display: inline-flex;
 }
@@ -286,9 +292,10 @@ button.pf-v6-c-nav__link {
   align-items: start;
 }
 
-.studio-preview-wrap {
-  position: sticky;
-  top: var(--pf-t--global--spacer--md);
+.studio-preview-wrap,
+.studio-editor .pf-v6-c-card {
+  position: relative;
+  background: var(--pf-t--global--background--color--primary--default);
 }
 
 .studio-preview,

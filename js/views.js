@@ -1,6 +1,6 @@
-import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, placeById, valuePlaceholder } from "./builder.js";
+import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, linksFromBuilder, placeById, valuePlaceholder } from "./builder.js";
 import { CONFIG_TITLES, OPERATORS, OUTCOMES, PHASES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isStudioRule, sourceMeta } from "./catalog.js";
-import { findDoc, findPiece } from "./cr.js";
+import { fileSourceOrder, findDoc, findPiece, mergeFileYaml, parseWorkspace } from "./cr.js";
 import { FIELD_KINDS, VALUE_COMPARES, fieldJoiner, incidentPreview, incidentSentence, patchStyle } from "./incident.js";
 import { serializeLinks, splitVarTokens } from "./seclang.js";
 import {
@@ -77,6 +77,18 @@ function chip(text, tone = "") {
 
 function chipButton(attrs, text) {
   return `<button class="pf-v6-c-label pf-m-outline pf-m-compact pf-m-grey" type="button" ${attrs}><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">${esc(text)}</span></span></button>`;
+}
+
+function tagEditor(tags, inputId, removeAction, addAction) {
+  const chips = (tags || []).map((tag, index) => chipButton(`data-action="${removeAction}" data-index="${index}"`, `${tag} ×`)).join("");
+  return `${chips ? `<div class="pf-v6-l-flex pf-m-space-items-sm">${chips}</div>` : ""}${formGroup("Add a tag", `<div class="studio-name-line">${input(`id="${inputId}" placeholder="CVE-2026-111497" autocomplete="off" spellcheck="false"`)}${button("pf-m-secondary", `data-action="${addAction}"`, "Add")}</div>`)}`;
+}
+
+function builderTags(form) {
+  if (Array.isArray(form.tags)) return form.tags;
+  const built = linksFromBuilder({ ...form, pendingTag: "" }, form.ruleId || "1000001");
+  if (built.ok) return built.links[0].actions.tags || [];
+  return ["custom"];
 }
 
 function choiceGrid(items) {
@@ -646,7 +658,7 @@ function ruleForm(ed, link) {
     ${block("What a match is", `${formGroup("Match", select(`data-bind="operator" data-rerender="1"`, options.map((item) => `<option value="${esc(item.name)}" ${item.name === operator.name ? "selected" : ""}>${esc(item.label)}</option>`).join("")))}${meta.needsArg ? formGroup(operator.name === "rx" ? "Regular expression" : "Value", area(`data-bind="arg" rows="${operator.name === "rx" ? 5 : 2}" spellcheck="false" class="studio-mono"`, esc(operator.arg))) : ""}${meta.hint ? hint(esc(meta.hint)) : ""}${check(`data-bind="negated" ${operator.negated ? "checked" : ""}`, "Invert the match")}`)}`}
     ${transformBlock(actions, 0)}
     ${conditionBlock(ed)}
-    ${block("Score and tags", `${scoreBlock(actions)}<div class="pf-v6-l-flex pf-m-space-items-sm">${actions.tags.map((tag, index) => chipButton(`data-action="remove-tag" data-index="${index}"`, `${tag} ×`)).join("")}</div>${formGroup("Add a tag", input(`id="tag-input" placeholder="attack-sqli, CVE-2025-1234, virtual-patch"`))}`)}
+    ${block("Score and tags", `${scoreBlock(actions)}${tagEditor(actions.tags, "tag-input", "remove-tag", "add-tag")}`)}
         ${block("Identity and log", `<div class="studio-split">${formGroup("Rule id", `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm">${input(`data-bind="id" value="${esc(actions.id)}"`)}${button("pf-m-link pf-m-inline", `data-action="suggest-id"`, "Use a free id")}</div>`)}${formGroup("Version or CVE", input(`data-bind="ver" value="${esc(actions.ver)}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}</div>${formGroup("Log detail", input(`data-bind="logdata" value="${esc(actions.logdata)}"`))}<div class="studio-split">${formGroup("Logging", select(`data-bind="log"`, `<option value="" ${actions.log === "" ? "selected" : ""}>Leave to the default action</option><option value="log" ${actions.log === "log" ? "selected" : ""}>Write a log line</option><option value="nolog" ${actions.log === "nolog" ? "selected" : ""}>Do not log</option>`))}${formGroup("Audit log", select(`data-bind="audit"`, `<option value="" ${actions.audit === "" ? "selected" : ""}>Default</option><option value="auditlog" ${actions.audit === "auditlog" ? "selected" : ""}>Include in the audit log</option><option value="noauditlog" ${actions.audit === "noauditlog" ? "selected" : ""}>Keep it out of the audit log</option>`))}</div><p class="pf-v6-c-helper-text" id="id-warning"></p>`)}
     ${block("More control", `${check(`data-bind="capture" ${actions.capture ? "checked" : ""}`, "Keep the matched text for the log message")}${check(`data-bind="multiMatch" ${actions.multiMatch ? "checked" : ""}`, "Try the match again after every transformation")}${formGroup("Skip ahead to a marker", input(`data-bind="skipAfter" value="${esc(actions.skipAfter)}"`))}${formGroup("Engine controls, one per line", area(`data-bind="ctls" rows="3" spellcheck="false" class="studio-mono"`, esc(actions.ctls.join("\n"))))}${formGroup("Other instructions, one per line", area(`data-bind="other" rows="3" spellcheck="false" class="studio-mono"`, esc(actions.other.map((item) => (item.value ? `${item.key}:${item.value}` : item.key)).join("\n"))))}${hint("Controls look like <code>requestBodyProcessor=JSON</code>. Other instructions are passed through, for example <code>initcol:ip=%{remote_addr}</code>.")}`)}
   </div>`;
@@ -735,7 +747,7 @@ function builderHtml(state) {
         ${examples}
         <div class="studio-stack">${rows}</div>
         ${button("pf-m-secondary", `data-action="add-match"`, "Add another condition")}
-        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${formGroup("Log message, if you want one", input(`data-build="message" value="${esc(form.message)}" placeholder="Shown in the audit log. Leave blank to describe the match."`))}`)}
+        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${tagEditor(builderTags(form), "builder-tag-input", "remove-builder-tag", "add-builder-tag")}${formGroup("Log message, if you want one", input(`data-build="message" value="${esc(form.message)}" placeholder="Shown in the audit log. Leave blank to describe the match."`))}`)}
         ${errorLine("builder-error", form.error)}
         <div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="save-builder"`, form.isNew ? "Create rule" : "Save rule")}${button("pf-m-secondary", `data-action="download-builder"`, "Download YAML")}${button("pf-m-secondary", `data-action="builder-advanced"`, "Open the full editor")}${canDelete ? button("pf-m-danger", `data-action="delete-owned" data-doc="${esc(doc.id)}" data-id="${esc(form.uid)}"`, "Delete rule") : ""}</div>
         ${hint("The full editor is for transforms, anomaly points, and rules that are already more than a match.")}
@@ -813,10 +825,24 @@ function incidentHtml(state) {
   </div>`;
 }
 
+function mergePanel(state) {
+  const entries = state.mergeEntries || [];
+  if (entries.length < 2) return "";
+  const plan = mergeFileYaml(entries);
+  const rows = entries.map((entry, index) => {
+    const names = fileSourceOrder(parseWorkspace(entry.yaml));
+    const listed = names.length ? names.map((name) => `<code>${esc(name)}</code>`).join(", ") : "no sources";
+    return `<div class="pf-v6-c-data-list__item" role="listitem"><div class="pf-v6-c-data-list__item-row"><div class="pf-v6-c-data-list__item-content"><div class="pf-v6-c-data-list__cell"><span class="pf-v6-c-badge pf-m-read">${index + 1}</span></div><div class="pf-v6-c-data-list__cell"><strong>${esc(entry.name)}</strong><div class="pf-v6-c-helper-text">${listed}</div></div></div><div class="pf-v6-c-data-list__item-action">${button("pf-m-link pf-m-inline", `data-action="move-file" data-dir="-1" data-index="${index}"`, "Up")} ${button("pf-m-link pf-m-inline", `data-action="move-file" data-dir="1" data-index="${index}"`, "Down")}</div></div></div>`;
+  }).join("");
+  const result = plan.sources.length ? plan.sources.map((name) => `<code>${esc(name)}</code>`).join(", ") : "no sources";
+  return `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Open files</h2>${hint("Merge keeps each file's rule set order. The first file's sources run first. Move a file up or down to change that.")}<div class="pf-v6-c-data-list" role="list">${rows}</div>${hint(`One rule set <code>${esc(plan.rulesetName)}</code> will run ${result}.`)}${button("pf-m-primary", `data-action="merge-files"`, "Merge into one rule set")}</section>`;
+}
+
 function orderHtml(state) {
+  const panel = mergePanel(state);
   const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
   if (!ruleset) {
-    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources"))}</div>`;
+    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources"))}${panel}</div>`;
   }
   const byName = new Map(state.ws.docs.filter((doc) => doc.kind === "RuleSource").map((doc) => [doc.name, doc]));
   const listed = new Set(ruleset.sources.map((item) => item.name));
@@ -835,6 +861,7 @@ function orderHtml(state) {
   }).join("");
   const data = ruleset.data.map((item) => `<code>${esc(item.name)}</code>`).join(", ");
   return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.")}
+    ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>
     ${extras ? `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Not in the rule set</h2>${hint("These sources are in the file but the operator will not compile them until they are listed.")}<div class="pf-v6-l-flex pf-m-space-items-sm">${extras}</div></section>` : ""}
     ${data ? hint(`Phrase lists: ${data}`) : ""}</div>`;

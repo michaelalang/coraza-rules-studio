@@ -1,4 +1,4 @@
-import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, workspaceDirty } from "./cr.js";
+import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, workspaceDirty } from "./cr.js";
 import { blankRow, builderFromLinks, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
 import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
@@ -85,6 +85,7 @@ function render() {
   captureSeclang();
   captureException();
   captureData();
+  state.mergeEntries = mergeEntries();
   document.getElementById("nav").innerHTML = navHtml(state);
   document.getElementById("main").innerHTML = viewHtml(state);
   const exp = document.getElementById("export-btn");
@@ -176,7 +177,15 @@ function renderFileSwitcher() {
       <button class="pf-v6-c-button pf-m-plain" type="button" role="menuitem" data-action="switch-file" data-file="${file.id}">${label}</button>
       <button class="pf-v6-c-button pf-m-plain" type="button" data-action="close-file" data-file="${file.id}" aria-label="Close ${label}">×</button>
     </div>`;
-  }).join("");
+  }).join("") + (state.files.length > 1 ? `<button class="pf-v6-c-button pf-m-link" type="button" data-action="merge-files">Merge into one rule set</button>` : "");
+}
+
+function mergeEntries() {
+  return state.files.map((file) => ({
+    name: fileLabel(file),
+    yaml: file.id === state.fileId && state.ws ? serializeWorkspace(state.ws) : file.yaml || "",
+    prefer: file.id === state.fileId,
+  }));
 }
 
 function closeFileMenu() {
@@ -226,6 +235,20 @@ function loadText(text, name) {
   state.files.push(slot);
   activateFile(slot);
   toast(`Opened ${slot.name}.`);
+}
+
+function loadTexts(items) {
+  const files = (items || []).filter((item) => item && item.text != null);
+  if (!files.length) return;
+  clearToast();
+  rememberCurrent();
+  let last = null;
+  for (const item of files) {
+    last = { id: nextFileId(), name: item.name || "workspace.yaml", yaml: item.text, view: { name: "overview" } };
+    state.files.push(last);
+  }
+  activateFile(last);
+  toast(files.length > 1 ? `Opened ${files.length} files. Rule set order can merge them into one rule set.` : `Opened ${last.name}.`);
 }
 
 function switchToFile(id) {
@@ -328,6 +351,7 @@ function builderSnapshot(form) {
     status: form.status,
     ruleId: form.ruleId,
     version: form.version || "custom/1",
+    tags: Array.isArray(form.tags) ? form.tags : null,
     rows: form.rows,
   });
 }
@@ -346,6 +370,8 @@ function openBuilder({ docId = "", uid = null, isNew = true, existing = null } =
   state.builder = {
     ...base,
     rows: base.rows.map((row) => ({ ...row })),
+    tags: Array.isArray(base.tags) ? [...base.tags] : undefined,
+    pendingTag: "",
     docId,
     uid,
     isNew,
@@ -447,11 +473,73 @@ function freshIncident() {
   };
 }
 
+function splitTagValues(raw) {
+  return String(raw ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function pushTags(tags, raw) {
+  let added = false;
+  for (const value of splitTagValues(raw)) {
+    if (tags.includes(value)) continue;
+    tags.push(value);
+    added = true;
+  }
+  return added;
+}
+
+function materializeBuilderTags(form) {
+  if (Array.isArray(form.tags)) return form.tags;
+  const pending = form.pendingTag;
+  form.pendingTag = "";
+  const built = linksFromBuilder(form, form.ruleId || "1000001");
+  form.pendingTag = pending;
+  form.tags = built.ok ? [...(built.links[0].actions.tags || [])] : ["custom"];
+  return form.tags;
+}
+
+function commitEditorTag() {
+  const input = document.getElementById("tag-input");
+  const tags = state.editor?.links?.[0]?.actions?.tags;
+  if (!input || !Array.isArray(tags)) return false;
+  const added = pushTags(tags, input.value);
+  if (String(input.value || "").trim()) input.value = "";
+  if (added) state.editor.structuredDirty = true;
+  return added;
+}
+
+function commitBuilderTag() {
+  const input = document.getElementById("builder-tag-input");
+  const form = state.builder;
+  if (!input || !form) return false;
+  const raw = input.value;
+  if (!splitTagValues(raw).length) {
+    form.pendingTag = "";
+    return false;
+  }
+  const tags = materializeBuilderTags(form);
+  const added = pushTags(tags, raw);
+  input.value = "";
+  form.pendingTag = "";
+  return added;
+}
+
+function linksForPreview(ed) {
+  const pending = splitTagValues(document.getElementById("tag-input")?.value);
+  const tags = ed.links?.[0]?.actions?.tags;
+  if (!pending.length || !Array.isArray(tags) || pending.every((tag) => tags.includes(tag))) return ed.links;
+  const links = cloneLinks(ed.links);
+  for (const tag of pending) {
+    if (!links[0].actions.tags.includes(tag)) links[0].actions.tags.push(tag);
+  }
+  return links;
+}
+
 function previewText(ed) {
   if (ed.seclangDirty) return ed.seclangText;
-  if (!ed.structuredDirty && ed.originalText) return ed.originalText;
+  const links = linksForPreview(ed);
+  if (links === ed.links && !ed.structuredDirty && ed.originalText) return ed.originalText;
   try {
-    return serializeLinks(ed.links);
+    return serializeLinks(links);
   } catch {
     return ed.originalText || "";
   }
@@ -685,6 +773,7 @@ function editorDirty() {
   if (ed.mode === "exceptions") return true;
   if (ed.seclangDirty) return true;
   if (ed.isNew) return true;
+  if (splitTagValues(document.getElementById("tag-input")?.value).length) return true;
   return JSON.stringify(ed.links) !== ed.baseline;
 }
 
@@ -744,6 +833,7 @@ function saveBuilder({ stay = false } = {}) {
   const form = state.builder;
   if (!form) return true;
   syncBuilderFields();
+  commitBuilderTag();
   form.error = "";
   const creating = Boolean(form.isNew || !form.uid);
   if (!creating && builderSnapshot(form) === form.baseline) {
@@ -783,6 +873,7 @@ function saveBuilder({ stay = false } = {}) {
   }
   form.ruleId = built.links[0]?.actions?.id || form.ruleId;
   form.version = built.links[0]?.actions?.ver || form.version || "custom/1";
+  form.tags = [...(built.links[0]?.actions?.tags || form.tags || [])];
   form.baseline = builderSnapshot(form);
   if (created || !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
     placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
@@ -797,6 +888,7 @@ function saveBuilder({ stay = false } = {}) {
 
 function openAdvancedFromBuilder() {
   syncBuilderFields();
+  commitBuilderTag();
   const form = state.builder;
   const rows = form.rows.filter(rowComplete);
   const built = rows.length ? linksFromBuilder({ ...form, rows }, form.ruleId || suggestId(state.ws.docs)) : { ok: false };
@@ -823,6 +915,7 @@ function openAdvancedFromBuilder() {
 function builderStarted() {
   const form = state.builder;
   if (state.view.name !== "builder" || !form) return false;
+  if (splitTagValues(document.getElementById("builder-tag-input")?.value).length) return true;
   return builderSnapshot(form) !== form.baseline;
 }
 
@@ -854,6 +947,7 @@ function saveEditor({ stay = false } = {}) {
   syncEditorFields();
   captureSeclang();
   captureException();
+  commitEditorTag();
   if (ed.mode === "exceptions") {
     saveExceptions();
     return true;
@@ -1482,6 +1576,27 @@ function onClick(event) {
     render();
     return;
   }
+  if (action === "add-tag") {
+    commitEditorTag();
+    render();
+    document.getElementById("tag-input")?.focus();
+    return;
+  }
+  if (action === "remove-builder-tag") {
+    const form = state.builder;
+    if (!form) return;
+    form.pendingTag = "";
+    const tags = materializeBuilderTags(form);
+    tags.splice(Number(el.dataset.index), 1);
+    render();
+    return;
+  }
+  if (action === "add-builder-tag") {
+    commitBuilderTag();
+    render();
+    document.getElementById("builder-tag-input")?.focus();
+    return;
+  }
   if (action === "remove-score") {
     state.editor.links[0].actions.setvars.splice(Number(el.dataset.index), 1);
     state.editor.structuredDirty = true;
@@ -1539,6 +1654,21 @@ function onClick(event) {
     ensureRuleSet(state.ws);
     persist();
     render();
+    return;
+  }
+  if (action === "move-file") {
+    rememberCurrent();
+    const index = Number(el.dataset.index);
+    const next = index + Number(el.dataset.dir);
+    if (next < 0 || next >= state.files.length) return;
+    const [file] = state.files.splice(index, 1);
+    state.files.splice(next, 0, file);
+    persist();
+    render();
+    return;
+  }
+  if (action === "merge-files") {
+    mergeOpenFiles();
     return;
   }
   if (action === "move") {
@@ -1635,6 +1765,15 @@ function onInput(event) {
     state.replay.result = null;
     const box = document.getElementById("replay-result");
     if (box) box.hidden = true;
+    return;
+  }
+  if (el.id === "tag-input" && state.editor) {
+    refreshEditor();
+    return;
+  }
+  if (el.id === "builder-tag-input" && state.builder) {
+    state.builder.pendingTag = el.value;
+    refreshBuilder();
     return;
   }
   if (el.dataset.build && state.builder) {
@@ -1755,12 +1894,17 @@ function onKeydown(event) {
   }
   if (event.key === "Enter" && event.target.id === "tag-input") {
     event.preventDefault();
-    const value = event.target.value.trim();
-    if (!value) return;
-    state.editor.links[0].actions.tags.push(value);
-    state.editor.structuredDirty = true;
+    commitEditorTag();
     render();
     document.getElementById("tag-input")?.focus();
+    return;
+  }
+  if (event.key === "Enter" && event.target.id === "builder-tag-input") {
+    event.preventDefault();
+    commitBuilderTag();
+    render();
+    document.getElementById("builder-tag-input")?.focus();
+    return;
   }
   if (event.key === "Enter" && event.target.id === "custom-score") {
     event.preventDefault();
@@ -1787,20 +1931,50 @@ document.addEventListener("input", onInput);
 document.addEventListener("change", onChange);
 document.addEventListener("keydown", onKeydown);
 document.getElementById("file-input").addEventListener("change", async (event) => {
-  const file = event.target.files?.[0];
+  const files = [...(event.target.files || [])];
   event.target.value = "";
-  if (!file) return;
-  if (!canLeaveFile()) return;
-  loadText(await file.text(), file.name);
+  if (!files.length || !canLeaveFile()) return;
+  const items = [];
+  for (const file of files) items.push({ name: file.name, text: await file.text() });
+  loadTexts(items);
+});
+document.addEventListener("focusout", (event) => {
+  const id = event.target?.id;
+  if (id === "tag-input" && commitEditorTag()) refreshEditor();
+  if (id === "builder-tag-input" && commitBuilderTag()) refreshBuilder();
 });
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", async (event) => {
   event.preventDefault();
-  const file = event.dataTransfer?.files?.[0];
-  if (!file) return;
-  if (!canLeaveFile()) return;
-  loadText(await file.text(), file.name);
+  const files = [...(event.dataTransfer?.files || [])];
+  if (!files.length || !canLeaveFile()) return;
+  const items = [];
+  for (const file of files) items.push({ name: file.name, text: await file.text() });
+  loadTexts(items);
 });
+
+function mergeOpenFiles() {
+  closeFileMenu();
+  if (state.files.length < 2) return;
+  if (!canLeaveFile()) return;
+  rememberCurrent();
+  const entries = mergeEntries();
+  const merged = mergeFileYaml(entries);
+  if (!merged.yaml) {
+    toast("These files have no rules to merge.");
+    return;
+  }
+  const count = state.files.length;
+  if (!confirm(`Merge ${count} open files into rule set ${merged.rulesetName}?\n\nSources stay in each file's rule set order, from the first open file to the last. The separate files are closed.`)) return;
+  const keep = state.files.find((file) => file.id === state.fileId) || state.files[0];
+  keep.yaml = merged.yaml;
+  keep.view = { name: "order" };
+  state.files = [keep];
+  state.fileId = keep.id;
+  activateFile(keep);
+  const skipped = merged.skipped.length ? ` ${merged.skipped.length} duplicate ${merged.skipped.length === 1 ? "name was" : "names were"} left out.` : "";
+  toast(`Merged ${count} files into rule set ${merged.rulesetName}.${skipped}`);
+}
 
 applyTheme(localStorage.getItem(THEME_KEY) || systemTheme());
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {

@@ -435,6 +435,96 @@ export function emitDoc(doc) {
   return doc.originalText || "";
 }
 
+export function fileSourceOrder(ws) {
+  const names = [];
+  const seen = new Set();
+  const push = (name) => {
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    names.push(name);
+  };
+  for (const doc of ws?.docs || []) {
+    if (doc.kind !== "RuleSet") continue;
+    for (const source of doc.sources || []) push(source.name);
+  }
+  for (const doc of ws?.docs || []) {
+    if (doc.kind === "RuleSource") push(doc.name);
+  }
+  return names;
+}
+
+export function mergeFileYaml(entries) {
+  const parsed = (entries || []).map((entry) => ({
+    name: entry?.name || "workspace.yaml",
+    prefer: Boolean(entry?.prefer),
+    ws: parseWorkspace(entry?.yaml || ""),
+  })).filter((entry) => entry.ws.docs.length);
+  const bySource = new Map();
+  const byData = new Map();
+  const skipped = [];
+  for (const entry of parsed) {
+    for (const doc of entry.ws.docs) {
+      if (doc.kind === "RuleSource") {
+        if (bySource.has(doc.name)) skipped.push({ kind: "RuleSource", name: doc.name, file: entry.name });
+        else bySource.set(doc.name, doc);
+      } else if (doc.kind === "RuleData") {
+        if (byData.has(doc.name)) skipped.push({ kind: "RuleData", name: doc.name, file: entry.name });
+        else byData.set(doc.name, doc);
+      }
+    }
+  }
+  const sources = [];
+  const seen = new Set();
+  const take = (name) => {
+    if (!name || seen.has(name) || !bySource.has(name)) return;
+    seen.add(name);
+    sources.push(name);
+  };
+  for (const entry of parsed) {
+    for (const name of fileSourceOrder(entry.ws)) take(name);
+  }
+  const data = [];
+  const seenData = new Set();
+  const takeData = (name) => {
+    if (!name || seenData.has(name) || !byData.has(name)) return;
+    seenData.add(name);
+    data.push(name);
+  };
+  for (const entry of parsed) {
+    for (const doc of entry.ws.docs) {
+      if (doc.kind !== "RuleSet") continue;
+      for (const item of doc.data || []) takeData(item.name);
+    }
+  }
+  for (const name of byData.keys()) takeData(name);
+  const preferred = parsed.find((entry) => entry.prefer);
+  const picked = preferred?.ws.docs.find((doc) => doc.kind === "RuleSet")
+    || parsed.flatMap((entry) => entry.ws.docs).find((doc) => doc.kind === "RuleSet");
+  const ruleset = {
+    apiVersion: picked?.apiVersion || "waf.k8s.coraza.io/v1alpha1",
+    name: picked?.name || "custom-ruleset",
+    namespace: picked?.namespace || "",
+    annotations: { ...(picked?.annotations || {}) },
+    sources: sources.map((name) => ({ name })),
+    data: data.map((name) => ({ name })),
+    dirty: true,
+    originalText: "",
+  };
+  const chunks = [
+    ...sources.map((name) => emitDoc(bySource.get(name)).trim()),
+    ...data.map((name) => emitDoc(byData.get(name)).trim()),
+    emitRuleSet(ruleset).trim(),
+  ].filter(Boolean);
+  return {
+    yaml: chunks.length ? `${chunks.join("\n---\n")}\n` : "",
+    rulesetName: ruleset.name,
+    sources,
+    data,
+    skipped,
+    fileCount: parsed.length,
+  };
+}
+
 export function serializeWorkspace(ws) {
   if (!ws.docs.some(docChanged)) return ws.original;
   return ws.docs.map(emitDoc).join("---\n");

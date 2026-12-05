@@ -246,14 +246,36 @@ function validateRows(rows) {
   return "";
 }
 
+function listedTags(form) {
+  if (!Array.isArray(form.tags)) return null;
+  const tags = [];
+  for (const tag of form.tags) {
+    const text = String(tag ?? "").trim();
+    if (text && !tags.includes(text)) tags.push(text);
+  }
+  return tags;
+}
+
+function tagsFor(form, rows) {
+  const listed = listedTags(form);
+  const tags = listed ? listed.slice() : ["custom"];
+  if (!listed) {
+    if (rows.some((row) => row.compare === "sqli")) tags.push("attack-sqli");
+    if (rows.some((row) => row.compare === "xss")) tags.push("attack-xss");
+  }
+  const pending = String(form.pendingTag ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+  for (const tag of pending) {
+    if (!tags.includes(tag)) tags.push(tag);
+  }
+  return tags;
+}
+
 export function linksFromBuilder(form, id) {
   const rows = form.rows || [];
   const error = validateRows(rows);
   if (error) return { ok: false, error };
   const phase = builderPhase(rows);
-  const tags = ["custom"];
-  if (rows.some((row) => row.compare === "sqli")) tags.push("attack-sqli");
-  if (rows.some((row) => row.compare === "xss")) tags.push("attack-xss");
+  const tags = tagsFor(form, rows);
   const starter = emptyActions();
   starter.id = String(form.ruleId || id);
   starter.phase = phase;
@@ -409,6 +431,7 @@ export function builderFromLinks(links) {
     status: first.status || "403",
     ruleId: first.id || "",
     version: first.ver || "custom/1",
+    tags: [...(first.tags || [])],
     rows: parsed.map((item) => item.row),
   };
 }

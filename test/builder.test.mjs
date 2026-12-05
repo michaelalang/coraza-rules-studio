@@ -110,6 +110,27 @@ test("a header name cannot include the value", () => {
   assert.match(built.error, /name/);
 });
 
+test("an added tag is kept and is not replaced by tag custom", () => {
+  const built = linksFromBuilder(form([{ ...blankRow(), name: "User-Agent", value: "curl" }], { tags: ["custom", "CVE"], version: "custom/xxx" }), "1000010");
+  assert.equal(built.ok, true);
+  assert.deepEqual(built.links[0].actions.tags, ["custom", "CVE"]);
+  assert.equal(built.links[0].actions.ver, "custom/xxx");
+  assert.match(built.text, /tag:'CVE'/);
+  assert.match(built.text, /ver:'custom\/xxx'/);
+  const back = builderFromLinks(built.links);
+  assert.deepEqual(back.tags, ["custom", "CVE"]);
+  assert.equal(back.version, "custom/xxx");
+  const again = linksFromBuilder(back, back.ruleId);
+  assert.deepEqual(again.links[0].actions.tags, ["custom", "CVE"]);
+  back.tags = ["CVE"];
+  const only = linksFromBuilder(back, back.ruleId);
+  assert.deepEqual(only.links[0].actions.tags, ["CVE"]);
+  assert.doesNotMatch(only.text, /tag:'custom'/);
+  const pending = linksFromBuilder(form([{ ...blankRow(), name: "User-Agent", value: "curl" }], { pendingTag: "CVE" }), "1000011");
+  assert.deepEqual(pending.links[0].actions.tags, ["custom", "CVE"]);
+  assert.equal(pending.links[0].actions.ver, "custom/1");
+});
+
 test("a version of custom/xxx is kept through the full editor round trip", () => {
   const built = linksFromBuilder(form([{ ...blankRow(), name: "User-Agent", value: "curl" }], { version: "custom/xxx" }), "1000009");
   assert.equal(built.ok, true);
