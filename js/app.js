@@ -2,10 +2,27 @@ import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, 
 import { blankRow, builderFromLinks, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
 import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
-import { cloneLinks, emptyActions, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
+import { cloneLinks, emptyActions, rulesTextFromPieces, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
 import { isStudioRule, sourceMeta } from "./catalog.js";
+import { HOST_SOURCE, clusterContextAction, describeHostContext, hostMessageOk, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
 import { navHtml, viewHtml } from "./views.js";
+
+// Standalone uses the document. The OpenShift page mounts the studio in a
+// shadow root because the console refuses to frame plugin HTML.
+let dom = document;
+
+function byId(id) {
+  return dom.getElementById(id);
+}
+
+function themeRoot() {
+  return dom.host || document.documentElement;
+}
+
+function studioEmbedded() {
+  return window.parent !== window || dom !== document;
+}
 
 const state = {
   ws: null,
@@ -30,28 +47,37 @@ const state = {
 };
 
 const STORE = "rule-studio-v1";
-const THEME_KEY = "rule-studio-theme";
 let toastTimer = 0;
 let persistTimer = 0;
 
-function systemTheme() {
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+function themeClassName(name) {
+  return /^pf-(?:v\d+-)?theme-/.test(name);
 }
 
-function applyTheme(theme) {
-  const dark = theme === "dark";
-  document.documentElement.classList.toggle("pf-v6-theme-dark", dark);
-  const button = document.getElementById("theme-toggle");
-  if (!button) return;
-  const label = dark ? "Switch to light mode" : "Switch to dark mode";
-  button.setAttribute("aria-pressed", dark ? "true" : "false");
-  button.setAttribute("aria-label", label);
-  button.title = label;
+function syncTheme() {
+  if (!studioEmbedded()) {
+    document.documentElement.classList.toggle("pf-v6-theme-dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
+    return;
+  }
+  const host = themeRoot();
+  if (!host || host === document.documentElement) return;
+  const wanted = [...document.documentElement.classList].filter(themeClassName);
+  for (const name of [...host.classList]) {
+    if (themeClassName(name) && !wanted.includes(name)) host.classList.remove(name);
+  }
+  for (const name of wanted) host.classList.add(name);
+}
+
+function watchTheme() {
+  if (watchTheme.started || !studioEmbedded()) return;
+  watchTheme.started = true;
+  const observer = new MutationObserver(syncTheme);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 }
 
 function toast(message) {
-  const node = document.getElementById("toast");
-  document.getElementById("toast-text").textContent = message;
+  const node = byId("toast");
+  byId("toast-text").textContent = message;
   node.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.classList.remove("show"), 3200);
@@ -59,11 +85,12 @@ function toast(message) {
 
 function clearToast() {
   clearTimeout(toastTimer);
-  document.getElementById("toast")?.classList.remove("show");
+  byId("toast")?.classList.remove("show");
 }
 
 function persist() {
   clearTimeout(persistTimer);
+  if (studioEmbedded()) return;
   persistTimer = setTimeout(() => {
     rememberCurrent();
     if (!state.files.length) {
@@ -81,16 +108,42 @@ function persist() {
   }, 350);
 }
 
+function captureScroll() {
+  const saved = [];
+  let node = byId("main");
+  const root = node?.getRootNode?.();
+  if (root instanceof ShadowRoot) node = root.host;
+  while (node && node !== document) {
+    saved.push([node, node.scrollTop, node.scrollLeft]);
+    node = node.parentElement;
+  }
+  const scroller = document.scrollingElement;
+  if (scroller) saved.push([scroller, scroller.scrollTop, scroller.scrollLeft]);
+  return saved;
+}
+
+function restoreScroll(saved) {
+  for (const [node, top, left] of saved) {
+    if (top) node.scrollTop = top;
+    if (left) node.scrollLeft = left;
+  }
+}
+
 function render() {
+  const scroll = captureScroll();
   captureSeclang();
   captureException();
   captureData();
-  document.getElementById("nav").innerHTML = navHtml(state);
-  document.getElementById("main").innerHTML = viewHtml(state);
-  const exp = document.getElementById("export-btn");
+  state.clusterNamespace = clusterNamespace;
+  state.clusterFileOpen = clusterFileOpen();
+  byId("nav").innerHTML = navHtml(state);
+  byId("main").innerHTML = viewHtml(state);
+  restoreScroll(scroll);
+  const exp = byId("export-btn");
   exp.classList.toggle("is-dirty", workspaceDirty(state.ws));
   exp.textContent = workspaceDirty(state.ws) ? "Export changes" : "Export";
   renderFileSwitcher();
+  renderClusterReload();
   if (state.view.name === "incident" && !state.query) refreshIncident();
   if (state.view.name === "builder" && !state.query) refreshBuilder();
   if (state.view.name === "editor" && !state.query) refreshEditor();
@@ -140,7 +193,7 @@ function applyFile(slot) {
   state.incident = null;
   state.filters = {};
   state.query = "";
-  const search = document.getElementById("search");
+  const search = byId("search");
   if (search) search.value = "";
 }
 
@@ -151,10 +204,10 @@ function activateFile(slot) {
 }
 
 function renderFileSwitcher() {
-  const switcher = document.getElementById("file-switcher");
-  const menu = document.getElementById("file-menu");
-  const fileName = document.getElementById("file-name");
-  const fileCount = document.getElementById("file-count");
+  const switcher = byId("file-switcher");
+  const menu = byId("file-menu");
+  const fileName = byId("file-name");
+  const fileCount = byId("file-count");
   if (!switcher || !menu) return;
   if (!state.files.length) {
     switcher.hidden = true;
@@ -166,7 +219,7 @@ function renderFileSwitcher() {
   fileName.textContent = fileLabel(current);
   fileCount.hidden = state.files.length < 2;
   fileCount.textContent = String(state.files.length);
-  document.getElementById("file-switcher-toggle")?.setAttribute("aria-label", `Open files, ${fileLabel(current)} selected`);
+  byId("file-switcher-toggle")?.setAttribute("aria-label", `Open files, ${fileLabel(current)} selected`);
   menu.hidden = true;
   const escHtml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   menu.innerHTML = state.files.map((file) => {
@@ -180,15 +233,15 @@ function renderFileSwitcher() {
 }
 
 function closeFileMenu() {
-  const menu = document.getElementById("file-menu");
-  const toggle = document.getElementById("file-switcher-toggle");
+  const menu = byId("file-menu");
+  const toggle = byId("file-switcher-toggle");
   if (menu) menu.hidden = true;
   toggle?.setAttribute("aria-expanded", "false");
 }
 
 function toggleFileMenu() {
-  const menu = document.getElementById("file-menu");
-  const toggle = document.getElementById("file-switcher-toggle");
+  const menu = byId("file-menu");
+  const toggle = byId("file-switcher-toggle");
   if (!menu || !toggle) return;
   const open = menu.hidden;
   if (!open) {
@@ -252,7 +305,12 @@ function closeOpenFile(id) {
   if (index < 0) return;
   const file = state.files[index];
   if (id === state.fileId && !canLeaveFile()) return;
-  if (!confirm(`Close ${fileLabel(file)}? This removes it from the list in this browser.`)) return;
+  const cluster = id === clusterFileId && clusterNamespace;
+  const message = cluster
+    ? `Close ${fileLabel(file)}? Load ${clusterNamespace} brings these rules back without refreshing the page.`
+    : `Close ${fileLabel(file)}? This removes it from the list in this browser.`;
+  if (!confirm(message)) return;
+  if (id === clusterFileId) clusterFileId = "";
   if (id === state.fileId) state.editor = null;
   state.files.splice(index, 1);
   if (state.fileId !== id) {
@@ -302,14 +360,17 @@ function deleteOwned(doc, piece) {
   const stillThere = state.ws.docs.some((item) => item.id === doc.id);
   if (!stillThere) state.view = { name: "overview" };
   else if (state.view.name === "builder" || state.view.name === "editor") state.view = { name: "source", docId: doc.id };
-  toast(`Deleted the ${label}. Export to apply the change.`);
+  const ruleset = state.ws.docs.find((item) => item.kind === "RuleSet" && item.dirty);
+  if (!publishClusterEdits(stillThere ? [doc, ruleset] : [ruleset], stillThere ? [] : [doc])) {
+    toast(`Deleted the ${label}. Export to apply the change.`);
+  }
   render();
 }
 
 function showSource(docId) {
   state.editor = null;
   state.query = "";
-  document.getElementById("search").value = "";
+  byId("search").value = "";
   state.view = { name: "source", docId };
   render();
 }
@@ -328,6 +389,7 @@ function builderSnapshot(form) {
     status: form.status,
     ruleId: form.ruleId,
     version: form.version || "custom/1",
+    tags: Array.isArray(form.tags) ? form.tags : null,
     rows: form.rows,
   });
 }
@@ -346,6 +408,8 @@ function openBuilder({ docId = "", uid = null, isNew = true, existing = null } =
   state.builder = {
     ...base,
     rows: base.rows.map((row) => ({ ...row })),
+    tags: Array.isArray(base.tags) ? [...base.tags] : undefined,
+    pendingTag: "",
     docId,
     uid,
     isNew,
@@ -356,7 +420,7 @@ function openBuilder({ docId = "", uid = null, isNew = true, existing = null } =
   state.editor = null;
   state.incident = null;
   state.query = "";
-  document.getElementById("search").value = "";
+  byId("search").value = "";
   state.view = { name: "builder" };
   render();
 }
@@ -364,17 +428,17 @@ function openBuilder({ docId = "", uid = null, isNew = true, existing = null } =
 function refreshBuilder() {
   const form = state.builder;
   if (!form) return;
-  const sentence = document.getElementById("builder-sentence");
+  const sentence = byId("builder-sentence");
   if (sentence) sentence.textContent = builderSentence(form);
   const preview = builderPreview(form);
-  const pre = document.getElementById("builder-preview");
+  const pre = byId("builder-preview");
   if (pre) {
     pre.textContent = preview.text || "The rule appears here when each condition has a value.";
     pre.classList.toggle("is-placeholder", !preview.ready);
   }
-  const phase = document.getElementById("builder-phase");
+  const phase = byId("builder-phase");
   if (phase) phase.textContent = preview.phase || "";
-  const err = document.getElementById("builder-error");
+  const err = byId("builder-error");
   if (err) {
     err.hidden = !form.error;
     err.textContent = form.error || "";
@@ -392,7 +456,7 @@ function openPiece(doc, piece) {
     return;
   }
   state.query = "";
-  document.getElementById("search").value = "";
+  byId("search").value = "";
   state.editor = {
     mode: "rule",
     docId: doc.id,
@@ -424,7 +488,7 @@ function openExceptions(doc, pieces) {
   };
   state.view = { name: "editor" };
   state.query = "";
-  document.getElementById("search").value = "";
+  byId("search").value = "";
   render();
 }
 
@@ -447,11 +511,73 @@ function freshIncident() {
   };
 }
 
+function splitTagValues(raw) {
+  return String(raw ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function pushTags(tags, raw) {
+  let added = false;
+  for (const value of splitTagValues(raw)) {
+    if (tags.includes(value)) continue;
+    tags.push(value);
+    added = true;
+  }
+  return added;
+}
+
+function materializeBuilderTags(form) {
+  if (Array.isArray(form.tags)) return form.tags;
+  const pending = form.pendingTag;
+  form.pendingTag = "";
+  const built = linksFromBuilder(form, form.ruleId || "1000001");
+  form.pendingTag = pending;
+  form.tags = built.ok ? [...(built.links[0].actions.tags || [])] : ["custom"];
+  return form.tags;
+}
+
+function commitEditorTag() {
+  const input = byId("tag-input");
+  const tags = state.editor?.links?.[0]?.actions?.tags;
+  if (!input || !Array.isArray(tags)) return false;
+  const added = pushTags(tags, input.value);
+  if (String(input.value || "").trim()) input.value = "";
+  if (added) state.editor.structuredDirty = true;
+  return added;
+}
+
+function commitBuilderTag() {
+  const input = byId("builder-tag-input");
+  const form = state.builder;
+  if (!input || !form) return false;
+  const raw = input.value;
+  if (!splitTagValues(raw).length) {
+    form.pendingTag = "";
+    return false;
+  }
+  const tags = materializeBuilderTags(form);
+  const added = pushTags(tags, raw);
+  input.value = "";
+  form.pendingTag = "";
+  return added;
+}
+
+function linksForPreview(ed) {
+  const pending = splitTagValues(byId("tag-input")?.value);
+  const tags = ed.links?.[0]?.actions?.tags;
+  if (!pending.length || !Array.isArray(tags) || pending.every((tag) => tags.includes(tag))) return ed.links;
+  const links = cloneLinks(ed.links);
+  for (const tag of pending) {
+    if (!links[0].actions.tags.includes(tag)) links[0].actions.tags.push(tag);
+  }
+  return links;
+}
+
 function previewText(ed) {
   if (ed.seclangDirty) return ed.seclangText;
-  if (!ed.structuredDirty && ed.originalText) return ed.originalText;
+  const links = linksForPreview(ed);
+  if (links === ed.links && !ed.structuredDirty && ed.originalText) return ed.originalText;
   try {
-    return serializeLinks(ed.links);
+    return serializeLinks(links);
   } catch {
     return ed.originalText || "";
   }
@@ -460,18 +586,18 @@ function previewText(ed) {
 function refreshEditor() {
   const ed = state.editor;
   if (!ed || ed.mode === "exceptions") return;
-  const sentence = document.getElementById("live-sentence");
+  const sentence = byId("live-sentence");
   if (sentence) sentence.textContent = sentenceFor(ed.links[0], ed.links);
-  const notes = document.getElementById("score-notes");
+  const notes = byId("score-notes");
   if (notes) notes.textContent = describeScores(ed.links[0].actions?.setvars || []).join(" ");
-  const pre = document.getElementById("seclang-preview");
+  const pre = byId("seclang-preview");
   if (pre) pre.textContent = previewText(ed);
-  const err = document.getElementById("editor-error");
+  const err = byId("editor-error");
   if (err) {
     err.hidden = !ed.error;
     err.textContent = ed.error || "";
   }
-  const warn = document.getElementById("id-warning");
+  const warn = byId("id-warning");
   const id = ed.links[0].actions?.id;
   if (warn) {
     if (!id) warn.textContent = "";
@@ -488,7 +614,7 @@ function refreshEditor() {
   }
   const tokens = splitVarTokens(ed.links[0].variablesRaw || "");
   const exact = new Set(tokens);
-  document.querySelectorAll("[data-token]").forEach((button) => {
+  dom.querySelectorAll("[data-token]").forEach((button) => {
     const token = button.dataset.token;
     const related = tokens.some((item) => item !== token && item.replace(/^[&!]+/, "") === token);
     const on = exact.has(token);
@@ -506,16 +632,16 @@ function refreshIncident() {
   const form = state.incident;
   if (!form) return;
   const preview = incidentPreview(form);
-  const pre = document.getElementById("incident-preview");
+  const pre = byId("incident-preview");
   if (pre) {
     pre.textContent = preview.text || "The rule appears here after you name the header and enter the value.";
     pre.classList.toggle("is-placeholder", !preview.ready);
   }
-  const phase = document.getElementById("incident-phase");
+  const phase = byId("incident-phase");
   if (phase) phase.textContent = preview.phase;
-  const sentence = document.getElementById("incident-sentence");
+  const sentence = byId("incident-sentence");
   if (sentence) sentence.textContent = incidentSentence(form);
-  const joiners = document.querySelectorAll("#main .studio-and");
+  const joiners = dom.querySelectorAll("#main .studio-and");
   joiners.forEach((node, index) => {
     node.textContent = fieldJoiner(form.fields[index], form.fields[index + 1]);
   });
@@ -527,7 +653,7 @@ function normalizedIncident(form) {
 }
 
 function captureSeclang() {
-  const box = document.getElementById("seclang-input");
+  const box = byId("seclang-input");
   if (!box || !state.editor) return;
   if (box.value !== state.editor.seclangText) {
     state.editor.seclangText = box.value;
@@ -537,14 +663,14 @@ function captureSeclang() {
 
 function captureException() {
   if (state.editor?.mode !== "exceptions") return;
-  const target = document.getElementById("ex-target");
-  const ids = document.getElementById("ex-ids");
+  const target = byId("ex-target");
+  const ids = byId("ex-ids");
   if (target) state.editor.target = target.value.trim();
   if (ids) state.editor.ids = ids.value.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
 function captureData() {
-  const box = document.getElementById("data-text");
+  const box = byId("data-text");
   if (!box || !state.ws) return;
   const doc = findDoc(state.ws, box.dataset.doc);
   const file = doc?.files.find((item) => item.uid === box.dataset.file);
@@ -685,6 +811,7 @@ function editorDirty() {
   if (ed.mode === "exceptions") return true;
   if (ed.seclangDirty) return true;
   if (ed.isNew) return true;
+  if (splitTagValues(byId("tag-input")?.value).length) return true;
   return JSON.stringify(ed.links) !== ed.baseline;
 }
 
@@ -706,7 +833,7 @@ function incidentStarted() {
 function syncEditorFields() {
   const ed = state.editor;
   if (!ed || ed.mode === "exceptions" || !ed.links) return;
-  document.querySelectorAll("#main [data-bind]").forEach((el) => {
+  dom.querySelectorAll("#main [data-bind]").forEach((el) => {
     if (!el.dataset.bind) return;
     assignBind(linkAt(el), el.dataset.bind, el);
   });
@@ -715,7 +842,7 @@ function syncEditorFields() {
 function syncBuilderFields() {
   const form = state.builder;
   if (!form) return;
-  document.querySelectorAll("#main [data-build]").forEach((el) => {
+  dom.querySelectorAll("#main [data-build]").forEach((el) => {
     const key = el.dataset.build;
     if (!key) return;
     if (key === "message" || key === "status" || key === "version") form[key] = el.value;
@@ -744,6 +871,7 @@ function saveBuilder({ stay = false } = {}) {
   const form = state.builder;
   if (!form) return true;
   syncBuilderFields();
+  commitBuilderTag();
   form.error = "";
   const creating = Boolean(form.isNew || !form.uid);
   if (!creating && builderSnapshot(form) === form.baseline) {
@@ -783,20 +911,23 @@ function saveBuilder({ stay = false } = {}) {
   }
   form.ruleId = built.links[0]?.actions?.id || form.ruleId;
   form.version = built.links[0]?.actions?.ver || form.version || "custom/1";
+  form.tags = [...(built.links[0]?.actions?.tags || form.tags || [])];
   form.baseline = builderSnapshot(form);
   if (created || !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
     placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
   }
   persist();
   if (stay) return true;
+  const wrote = publishSaved(doc);
   state.builder = null;
-  toast(creating ? "Created the rule. Export the YAML to apply it." : "Saved the rule. Export the YAML to apply it.");
+  if (!wrote) toast(creating ? "Created the rule. Export the YAML to apply it." : "Saved the rule. Export the YAML to apply it.");
   showSource(doc.id);
   return true;
 }
 
 function openAdvancedFromBuilder() {
   syncBuilderFields();
+  commitBuilderTag();
   const form = state.builder;
   const rows = form.rows.filter(rowComplete);
   const built = rows.length ? linksFromBuilder({ ...form, rows }, form.ruleId || suggestId(state.ws.docs)) : { ok: false };
@@ -823,6 +954,7 @@ function openAdvancedFromBuilder() {
 function builderStarted() {
   const form = state.builder;
   if (state.view.name !== "builder" || !form) return false;
+  if (splitTagValues(byId("builder-tag-input")?.value).length) return true;
   return builderSnapshot(form) !== form.baseline;
 }
 
@@ -854,6 +986,7 @@ function saveEditor({ stay = false } = {}) {
   syncEditorFields();
   captureSeclang();
   captureException();
+  commitEditorTag();
   if (ed.mode === "exceptions") {
     saveExceptions();
     return true;
@@ -867,7 +1000,7 @@ function saveEditor({ stay = false } = {}) {
     if (!parsed.length || parsed.some((piece) => piece.links.some((link) => link.kind === "unknown"))) {
       ed.error = parsed.flatMap((piece) => piece.links).find((link) => link.error)?.error || "Could not parse that SecLang.";
       refreshEditor();
-      const err = document.getElementById("editor-error");
+      const err = byId("editor-error");
       if (err) {
         err.hidden = false;
         err.textContent = ed.error;
@@ -944,7 +1077,8 @@ function saveEditor({ stay = false } = {}) {
   ed.error = "";
   persist();
   if (!stay) {
-    toast("Saved in this workspace. Export the YAML to apply it.");
+    const wrote = publishSaved(doc);
+    if (!wrote) toast("Saved in this workspace. Export the YAML to apply it.");
     showSource(doc.id);
   }
   return true;
@@ -957,7 +1091,7 @@ function commitEditing() {
 }
 
 function syncReplayFields() {
-  document.querySelectorAll("#main [data-replay]").forEach((el) => {
+  dom.querySelectorAll("#main [data-replay]").forEach((el) => {
     const key = el.dataset.replay;
     if (!key) return;
     if (key === "header-name" || key === "header-value") {
@@ -1046,20 +1180,21 @@ function saveIncident() {
   }
   insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links: parsed.links, uid: nextUid(state.ws) });
   placeInRuleSet(state.ws, built.sourceName, { after: "base-rules" });
-  toast(`Added ${form.identifier.trim()} just after engine setup. Export to apply it.`);
+  const wrote = publishSaved(doc);
+  if (!wrote) toast(`Added ${form.identifier.trim()} just after engine setup. Export to apply it.`);
   persist();
   showSource(doc.id);
 }
 
 function setNavOpen(open) {
-  document.getElementById("sidebar")?.classList.toggle("pf-m-expanded", open);
-  document.getElementById("nav-toggle")?.setAttribute("aria-expanded", open ? "true" : "false");
+  byId("sidebar")?.classList.toggle("pf-m-expanded", open);
+  byId("nav-toggle")?.setAttribute("aria-expanded", open ? "true" : "false");
 }
 
 function onClick(event) {
   if (!event.target.closest("#file-switcher")) closeFileMenu();
   if (event.target.closest("#nav-toggle")) {
-    const sidebar = document.getElementById("sidebar");
+    const sidebar = byId("sidebar");
     setNavOpen(!sidebar.classList.contains("pf-m-expanded"));
     return;
   }
@@ -1072,7 +1207,7 @@ function onClick(event) {
     if (!leaveBuilder()) return;
     state.editor = null;
     state.query = "";
-    document.getElementById("search").value = "";
+    byId("search").value = "";
     state.view = el.dataset.nav === "source" ? { name: "source", docId: el.dataset.id } : el.dataset.nav === "data" ? { name: "data", docId: el.dataset.id } : { name: el.dataset.nav };
     render();
     return;
@@ -1084,13 +1219,17 @@ function onClick(event) {
     if (!leaveBuilder()) return;
     state.editor = null;
     state.query = "";
-    document.getElementById("search").value = "";
+    byId("search").value = "";
     state.view = state.ws ? { name: "overview" } : { name: "welcome" };
     render();
     return;
   }
   if (action === "import") {
-    document.getElementById("file-input").click();
+    byId("file-input").click();
+    return;
+  }
+  if (action === "reload-cluster") {
+    reloadClusterFile();
     return;
   }
   if (action === "toggle-files") {
@@ -1177,7 +1316,7 @@ function onClick(event) {
     state.editor = null;
     state.incident = freshIncident();
     state.query = "";
-    document.getElementById("search").value = "";
+    byId("search").value = "";
     state.view = { name: "incident" };
     render();
     return;
@@ -1301,7 +1440,7 @@ function onClick(event) {
     nameSlots(row).push("");
     state.builder.error = "";
     render();
-    const slots = document.querySelectorAll(`[data-build="name"][data-index="${el.dataset.index}"]`);
+    const slots = dom.querySelectorAll(`[data-build="name"][data-index="${el.dataset.index}"]`);
     slots[slots.length - 1]?.focus();
     return;
   }
@@ -1319,7 +1458,7 @@ function onClick(event) {
     const previous = state.incident.fields.at(-1);
     state.incident.fields.push({ kind: previous?.kind || "header", name: "", compare: "equals", value: "" });
     render();
-    const inputs = document.querySelectorAll("[data-field='name']");
+    const inputs = dom.querySelectorAll("[data-field='name']");
     inputs[inputs.length - 1]?.focus();
     return;
   }
@@ -1364,12 +1503,6 @@ function onClick(event) {
   }
   if (action === "replay-run") {
     runReplay();
-    return;
-  }
-  if (action === "theme") {
-    const next = document.documentElement.classList.contains("pf-v6-theme-dark") ? "light" : "dark";
-    localStorage.setItem(THEME_KEY, next);
-    applyTheme(next);
     return;
   }
   if (action === "delete-rule" || action === "delete-owned") {
@@ -1430,7 +1563,7 @@ function onClick(event) {
     const token = el.dataset.token;
     const tokens = splitVarTokens(link.variablesRaw || "");
     const index = tokens.indexOf(token);
-    const field = document.querySelector('[data-bind="variables"]');
+    const field = dom.querySelector('[data-bind="variables"]');
     const related = tokens.some((item) => item !== token && item.replace(/^[&!]+/, "") === token);
     if (index < 0 && related) {
       field?.focus();
@@ -1480,6 +1613,27 @@ function onClick(event) {
     state.editor.links[0].actions.tags.splice(Number(el.dataset.index), 1);
     state.editor.structuredDirty = true;
     render();
+    return;
+  }
+  if (action === "add-tag") {
+    commitEditorTag();
+    render();
+    byId("tag-input")?.focus();
+    return;
+  }
+  if (action === "remove-builder-tag") {
+    const form = state.builder;
+    if (!form) return;
+    form.pendingTag = "";
+    const tags = materializeBuilderTags(form);
+    tags.splice(Number(el.dataset.index), 1);
+    render();
+    return;
+  }
+  if (action === "add-builder-tag") {
+    commitBuilderTag();
+    render();
+    byId("builder-tag-input")?.focus();
     return;
   }
   if (action === "remove-score") {
@@ -1532,7 +1686,7 @@ function onClick(event) {
   if (action === "add-phrase") {
     state.incident.phrases.push("");
     render();
-    document.querySelector("[data-phrase]:last-of-type")?.focus();
+    dom.querySelector("[data-phrase]:last-of-type")?.focus();
     return;
   }
   if (action === "create-ruleset") {
@@ -1559,6 +1713,7 @@ function onClick(event) {
     ruleset.sources.splice(Number(el.dataset.index), 1);
     ruleset.dirty = true;
     persist();
+    publishClusterEdits([ruleset], []);
     render();
     return;
   }
@@ -1574,6 +1729,7 @@ function onClick(event) {
     if (index >= 0) {
       ruleset.sources.splice(index, 1);
       ruleset.dirty = true;
+      publishClusterEdits([ruleset], []);
     } else {
       placeInRuleSet(state.ws, el.dataset.name, { after: "base-rules" });
     }
@@ -1596,8 +1752,8 @@ function onInput(event) {
   }
   if (el.id === "data-text") {
     captureData();
-    document.getElementById("export-btn").classList.toggle("is-dirty", true);
-    document.getElementById("export-btn").textContent = "Export changes";
+    byId("export-btn").classList.toggle("is-dirty", true);
+    byId("export-btn").textContent = "Export changes";
     return;
   }
   if (el.dataset.bind && state.editor?.links) {
@@ -1633,8 +1789,17 @@ function onInput(event) {
       if (row) row[key === "header-name" ? "name" : "value"] = el.value;
     } else state.replay[key] = el.value;
     state.replay.result = null;
-    const box = document.getElementById("replay-result");
+    const box = byId("replay-result");
     if (box) box.hidden = true;
+    return;
+  }
+  if (el.id === "tag-input" && state.editor) {
+    refreshEditor();
+    return;
+  }
+  if (el.id === "builder-tag-input" && state.builder) {
+    state.builder.pendingTag = el.value;
+    refreshBuilder();
     return;
   }
   if (el.dataset.build && state.builder) {
@@ -1728,10 +1893,19 @@ function onChange(event) {
   }
 }
 
+function formField(target) {
+  return Boolean(target && typeof target.closest === "function" && target.closest("input, textarea, select, [contenteditable='true']"));
+}
+
+function shieldFormKeys(event) {
+  if (formField(event.target)) event.stopPropagation();
+}
+
 function onKeydown(event) {
-  if (event.key === "/" && !event.target.closest?.("input, textarea, select, [contenteditable='true']")) {
+  shieldFormKeys(event);
+  if (event.key === "/" && !formField(event.target)) {
     event.preventDefault();
-    document.getElementById("search").focus();
+    byId("search").focus();
   }
   if (event.key === "Enter" && event.target.dataset.build === "name" && state.builder) {
     event.preventDefault();
@@ -1739,7 +1913,7 @@ function onKeydown(event) {
     if (!event.target.value.trim()) return;
     nameSlots(row).push("");
     render();
-    const slots = document.querySelectorAll(`[data-build="name"][data-index="${event.target.dataset.index}"]`);
+    const slots = dom.querySelectorAll(`[data-build="name"][data-index="${event.target.dataset.index}"]`);
     slots[slots.length - 1]?.focus();
     return;
   }
@@ -1750,17 +1924,22 @@ function onKeydown(event) {
     const current = state.incident.fields[index];
     state.incident.fields.splice(index + 1, 0, { kind: current?.kind || "header", name: "", compare: "equals", value: "" });
     render();
-    document.querySelector(`[data-field="name"][data-index="${index + 1}"]`)?.focus();
+    dom.querySelector(`[data-field="name"][data-index="${index + 1}"]`)?.focus();
     return;
   }
   if (event.key === "Enter" && event.target.id === "tag-input") {
     event.preventDefault();
-    const value = event.target.value.trim();
-    if (!value) return;
-    state.editor.links[0].actions.tags.push(value);
-    state.editor.structuredDirty = true;
+    commitEditorTag();
     render();
-    document.getElementById("tag-input")?.focus();
+    byId("tag-input")?.focus();
+    return;
+  }
+  if (event.key === "Enter" && event.target.id === "builder-tag-input") {
+    event.preventDefault();
+    commitBuilderTag();
+    render();
+    byId("builder-tag-input")?.focus();
+    return;
   }
   if (event.key === "Enter" && event.target.id === "custom-score") {
     event.preventDefault();
@@ -1770,7 +1949,7 @@ function onKeydown(event) {
     state.editor.structuredDirty = true;
     render();
   }
-  if (event.key === "Escape" && document.getElementById("file-menu") && !document.getElementById("file-menu").hidden) {
+  if (event.key === "Escape" && byId("file-menu") && !byId("file-menu").hidden) {
     closeFileMenu();
     return;
   }
@@ -1778,21 +1957,18 @@ function onKeydown(event) {
     if (leaveEditor()) render();
   }
   if (event.key === "Escape" && state.view.name === "builder") {
-    document.querySelector('[data-action="back"]')?.click();
+    dom.querySelector('[data-action="back"]')?.click();
   }
 }
 
-document.addEventListener("click", onClick);
-document.addEventListener("input", onInput);
-document.addEventListener("change", onChange);
-document.addEventListener("keydown", onKeydown);
-document.getElementById("file-input").addEventListener("change", async (event) => {
+async function onFileInput(event) {
   const file = event.target.files?.[0];
   event.target.value = "";
   if (!file) return;
   if (!canLeaveFile()) return;
   loadText(await file.text(), file.name);
-});
+}
+
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", async (event) => {
   event.preventDefault();
@@ -1802,14 +1978,244 @@ window.addEventListener("drop", async (event) => {
   loadText(await file.text(), file.name);
 });
 
-applyTheme(localStorage.getItem(THEME_KEY) || systemTheme());
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (!localStorage.getItem(THEME_KEY)) applyTheme(systemTheme());
+  if (!studioEmbedded()) syncTheme();
 });
 
-try {
-  const saved = localStorage.getItem(STORE);
-  if (saved) {
+let clusterSnapshot = "";
+let clusterNamespace = "";
+let clusterFileId = "";
+let clusterLoaded = false;
+let clusterWritable = false;
+let awaitingSave = false;
+let expectedSave = null;
+let activeRoot = null;
+let hostListening = false;
+
+function showAccessBanner(notice) {
+  const banner = byId("access-banner");
+  const title = byId("access-banner-title");
+  const text = byId("access-banner-text");
+  if (!banner || !title || !text) return;
+  if (!notice?.text) {
+    banner.hidden = true;
+    title.textContent = "";
+    text.textContent = "";
+    return;
+  }
+  banner.hidden = false;
+  banner.classList.toggle("pf-m-danger", notice.tone === "danger");
+  banner.classList.toggle("pf-m-warning", notice.tone !== "danger");
+  title.textContent = notice.title || "";
+  text.textContent = notice.text;
+}
+
+function clusterSessionDirty() {
+  return editorDirty() || builderStarted() || incidentStarted() || workspaceDirty(state.ws);
+}
+
+function clusterFileOpen() {
+  return Boolean(clusterFileId && state.files.some((file) => file.id === clusterFileId));
+}
+
+function editingClusterFile() {
+  return clusterLoaded && clusterWritable && clusterFileOpen() && state.fileId === clusterFileId;
+}
+
+function specForDoc(doc) {
+  if (doc.kind === "RuleSource") return { rules: rulesTextFromPieces(doc.pieces) };
+  if (doc.kind === "RuleSet") {
+    const spec = { sources: (doc.sources || []).map((item) => ({ name: item.name })) };
+    if (doc.data?.length) spec.data = doc.data.map((item) => ({ name: item.name }));
+    return spec;
+  }
+  if (doc.kind === "RuleData") {
+    const files = {};
+    for (const file of doc.files || []) files[file.name] = file.dirty && file.generated != null ? file.generated : file.text;
+    return { files };
+  }
+  return null;
+}
+
+function sealWorkspace() {
+  if (!state.ws) return;
+  for (const doc of state.ws.docs) {
+    doc.originalText = emitDoc(doc);
+    doc.dirty = false;
+    for (const piece of doc.pieces || []) piece.dirty = false;
+    for (const file of doc.files || []) {
+      if (file.dirty && file.generated != null) file.text = file.generated;
+      file.dirty = false;
+      file.generated = null;
+    }
+  }
+  state.ws.original = state.ws.docs.map((doc) => doc.originalText || "").join("---\n");
+}
+
+function publishSaved(doc) {
+  if (!doc || !editingClusterFile()) return false;
+  const docs = [doc];
+  const ruleset = (state.ws?.docs || []).find((item) => item.kind === "RuleSet" && item.dirty && item !== doc && (item.sources || []).some((source) => source.name === doc.name));
+  if (ruleset) docs.push(ruleset);
+  return publishClusterEdits(docs, []);
+}
+
+function onFocusOut(event) {
+  const id = event.target?.id;
+  if (id === "tag-input" && commitEditorTag()) refreshEditor();
+  if (id === "builder-tag-input" && commitBuilderTag()) refreshBuilder();
+}
+
+function publishClusterEdits(updatedDocs, deletedDocs) {
+  if (!editingClusterFile()) return false;
+  const deleted = (deletedDocs || []).filter(Boolean);
+  const updated = (updatedDocs || []).filter((doc) => doc && !deleted.includes(doc));
+  const changes = [
+    ...updated.map((doc) => ({ kind: doc.kind, name: doc.name, spec: specForDoc(doc) })).filter((item) => item.spec),
+    ...deleted.map((doc) => ({ kind: doc.kind, name: doc.name, deleted: true })),
+  ];
+  if (!changes.length) return false;
+  expectedSave = changes;
+  awaitingSave = true;
+  window.postMessage({
+    source: HOST_SOURCE,
+    type: "save",
+    namespace: clusterNamespace,
+    updated: changes.filter((item) => !item.deleted).map(({ kind, name, spec }) => ({ kind, name, spec })),
+    deleted: changes.filter((item) => item.deleted).map(({ kind, name }) => ({ kind, name })),
+  }, window.location.origin);
+  toast(`Saving this change in ${clusterNamespace}.`);
+  return true;
+}
+
+function onSaveResult(data) {
+  if (!data || data.namespace !== clusterNamespace) return;
+  if (!data.ok) {
+    awaitingSave = false;
+    expectedSave = null;
+    toast(data.error || `Could not save the rule change in ${clusterNamespace}. It stays removed on this page.`);
+    return;
+  }
+  sealWorkspace();
+  toast(`Saved the rule change in ${clusterNamespace}.`);
+}
+
+function renderClusterReload() {
+  const button = byId("reload-cluster");
+  if (!button) return;
+  const show = clusterLoaded && Boolean(clusterNamespace) && !clusterFileOpen();
+  button.hidden = !show;
+  const label = show ? `Load ${clusterNamespace}` : "Load namespace";
+  button.textContent = label;
+  button.setAttribute("aria-label", show ? `Load rules from ${clusterNamespace}` : "Load namespace rules");
+}
+
+function reloadClusterFile() {
+  if (!clusterLoaded || !clusterNamespace) return;
+  closeFileMenu();
+  if (clusterFileOpen()) {
+    switchToFile(clusterFileId);
+    return;
+  }
+  if (state.ws && !canLeaveFile()) return;
+  rememberCurrent();
+  const slot = { id: nextFileId(), name: `${clusterNamespace}.yaml`, yaml: clusterSnapshot, view: { name: "overview" } };
+  state.files.push(slot);
+  clusterFileId = slot.id;
+  activateFile(slot);
+  toast(`Loaded rules from ${clusterNamespace}.`);
+}
+
+function replaceClusterWorkspace(yaml, name) {
+  const slot = { id: nextFileId(), name, yaml, view: { name: "overview" } };
+  state.files = [slot];
+  clusterFileId = slot.id;
+  state.fileId = slot.id;
+  state.fileName = name;
+  state.editor = null;
+  state.builder = null;
+  state.incident = null;
+  state.query = "";
+  const search = byId("search");
+  if (search) search.value = "";
+  applyFile(slot);
+  render();
+}
+
+function clearClusterWorkspace() {
+  clusterFileId = "";
+  state.files = [];
+  state.fileId = "";
+  state.fileName = "";
+  state.ws = null;
+  state.editor = null;
+  state.builder = null;
+  state.incident = null;
+  state.view = { name: "welcome" };
+  render();
+}
+
+function onHostMessage(event) {
+  if (event.origin !== window.location.origin) return;
+  const data = event.data;
+  if (!hostMessageOk(data)) return;
+  if (data.type === "save-result") {
+    onSaveResult(data);
+    return;
+  }
+  if (data.type !== "context") return;
+  const notice = describeHostContext(data);
+  clusterWritable = Boolean(data.namespace) && !data.allNamespaces && !data.readOnly && !data.error;
+  if (data.allNamespaces || !data.namespace) {
+    clusterSnapshot = "";
+    clusterNamespace = "";
+    clusterLoaded = false;
+    clusterWritable = false;
+    awaitingSave = false;
+    expectedSave = null;
+    showAccessBanner(notice);
+    clearClusterWorkspace();
+    return;
+  }
+  const yaml = yamlFromClusterItems(data.items || [], data.namespace);
+  const switching = clusterLoaded && data.namespace !== clusterNamespace;
+  const action = switching
+    ? "replace"
+    : clusterContextAction({
+      pending: Boolean(data.pending),
+      error: data.error || "",
+      sameBaseline: clusterLoaded && yaml === clusterSnapshot,
+      dirty: clusterSessionDirty(),
+      awaitingSave,
+      saveMatches: awaitingSave && savedClusterMatches(data.items, expectedSave),
+    });
+  if (action === "ignore") return;
+  if (action === "banner" || action === "keep") {
+    showAccessBanner(notice);
+    return;
+  }
+  if (action === "adopt") {
+    clusterSnapshot = yaml;
+    clusterNamespace = data.namespace;
+    clusterLoaded = true;
+    awaitingSave = false;
+    expectedSave = null;
+    showAccessBanner(notice);
+    return;
+  }
+  awaitingSave = false;
+  expectedSave = null;
+  clusterSnapshot = yaml;
+  clusterNamespace = data.namespace;
+  clusterLoaded = true;
+  showAccessBanner(notice);
+  replaceClusterWorkspace(yaml, `${data.namespace}.yaml`);
+}
+
+function restoreLocalSession() {
+  try {
+    const saved = localStorage.getItem(STORE);
+    if (!saved) return;
     const parsed = JSON.parse(saved);
     if (Array.isArray(parsed.files) && parsed.files.length) {
       state.files = parsed.files.map((file) => ({
@@ -1824,10 +2230,61 @@ try {
       state.files = [{ id: "file-1", name: parsed.fileName || "workspace.yaml", yaml: parsed.yaml, view: { name: "overview" } }];
       applyFile(state.files[0]);
     }
+  } catch {
+    localStorage.removeItem(STORE);
   }
-} catch {
-  localStorage.removeItem(STORE);
 }
 
-render();
-if (state.ws) toast("Restored your last session.");
+function activate(root) {
+  if (activeRoot && activeRoot !== root) {
+    activeRoot.removeEventListener("click", onClick);
+    activeRoot.removeEventListener("input", onInput);
+    activeRoot.removeEventListener("change", onChange);
+    activeRoot.removeEventListener("keydown", onKeydown);
+    activeRoot.removeEventListener("keyup", shieldFormKeys);
+    activeRoot.removeEventListener("keypress", shieldFormKeys);
+    activeRoot.removeEventListener("focusout", onFocusOut);
+  }
+  dom = root || document;
+  if (activeRoot !== dom) {
+    dom.addEventListener("click", onClick);
+    dom.addEventListener("input", onInput);
+    dom.addEventListener("change", onChange);
+    dom.addEventListener("keydown", onKeydown);
+    dom.addEventListener("keyup", shieldFormKeys);
+    dom.addEventListener("keypress", shieldFormKeys);
+    dom.addEventListener("focusout", onFocusOut);
+    byId("file-input")?.addEventListener("change", onFileInput);
+    activeRoot = dom;
+  }
+  const embedded = studioEmbedded();
+  if (!hostListening && embedded) {
+    hostListening = true;
+    window.addEventListener("message", onHostMessage);
+  }
+  if (activeRoot === dom && !activate.started) {
+    activate.started = true;
+    if (!embedded) {
+      try { localStorage.removeItem("rule-studio-theme"); } catch { /* private mode */ }
+      restoreLocalSession();
+    }
+  }
+  syncTheme();
+  watchTheme();
+  render();
+  if (embedded) {
+    showAccessBanner(describeHostContext({}));
+    const title = byId("access-banner-title");
+    const text = byId("access-banner-text");
+    if (title) title.textContent = "Loading rules";
+    if (text) text.textContent = "Reading Coraza rules from the namespace selected in the OpenShift console.";
+    window.parent.postMessage({ source: HOST_SOURCE, type: "ready" }, window.location.origin);
+  } else if (state.ws && !activate.announced) {
+    activate.announced = true;
+    toast("Restored your last session.");
+  }
+}
+
+window.__rulesStudioAttach = activate;
+if (window.__rulesStudioPending) activate(window.__rulesStudioPending);
+else if (!document.getElementById("rules-studio-root")) activate(document);

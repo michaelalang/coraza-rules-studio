@@ -1,4 +1,4 @@
-import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, placeById, valuePlaceholder } from "./builder.js";
+import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, linksFromBuilder, placeById, valuePlaceholder } from "./builder.js";
 import { CONFIG_TITLES, OPERATORS, OUTCOMES, PHASES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isStudioRule, sourceMeta } from "./catalog.js";
 import { findDoc, findPiece } from "./cr.js";
 import { FIELD_KINDS, VALUE_COMPARES, fieldJoiner, incidentPreview, incidentSentence, patchStyle } from "./incident.js";
@@ -77,6 +77,18 @@ function chip(text, tone = "") {
 
 function chipButton(attrs, text) {
   return `<button class="pf-v6-c-label pf-m-outline pf-m-compact pf-m-grey" type="button" ${attrs}><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">${esc(text)}</span></span></button>`;
+}
+
+function tagEditor(tags, inputId, removeAction, addAction) {
+  const chips = (tags || []).map((tag, index) => chipButton(`data-action="${removeAction}" data-index="${index}"`, `${tag} ×`)).join("");
+  return `${chips ? `<div class="pf-v6-l-flex pf-m-space-items-sm">${chips}</div>` : ""}${formGroup("Add a tag", `<div class="studio-name-line">${input(`id="${inputId}" placeholder="CVE-2026-111497" autocomplete="off" spellcheck="false"`)}${button("pf-m-secondary", `data-action="${addAction}"`, "Add")}</div>`)}`;
+}
+
+function builderTags(form) {
+  if (Array.isArray(form.tags)) return form.tags;
+  const built = linksFromBuilder({ ...form, pendingTag: "" }, form.ruleId || "1000001");
+  if (built.ok) return built.links[0].actions.tags || [];
+  return ["custom"];
 }
 
 function choiceGrid(items) {
@@ -181,7 +193,7 @@ export function navHtml(state) {
 }
 
 export function viewHtml(state) {
-  if (!state.ws) return welcomeHtml();
+  if (!state.ws) return welcomeHtml(state);
   if (state.query.trim()) return searchHtml(state);
   switch (state.view.name) {
     case "source":
@@ -203,14 +215,16 @@ export function viewHtml(state) {
   }
 }
 
-function welcomeHtml() {
+function welcomeHtml(state = {}) {
+  const namespace = state.clusterNamespace && !state.clusterFileOpen ? state.clusterNamespace : "";
+  const reload = namespace ? button("pf-m-primary", `data-action="reload-cluster"`, `Load rules from ${esc(namespace)}`) : "";
   const cards = [
     ["Everyday changes", "Match a header, cookie, or parameter to a value and block it. You fill in the name and the value."],
     ["A zero-day", "Paste the payload from a CVE, choose where it appears, and get a virtual patch that runs before the rest of the rule set."],
     ["The full CRS", "Browse SQL injection, XSS, and the rest by what they stop. Chains, scores, and paranoia levels stay editable, and untouched text is preserved."],
   ].map(([title, body]) => `<article class="pf-v6-c-card"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">${title}</h2></div><div class="pf-v6-c-card__body"><p>${body}</p></div></article>`).join("");
   return `<div class="studio-page">
-    ${pageHead("Coraza operator", "Write the rule. Leave the SecLang syntax for the export.", "Rule Studio reads RuleSource, RuleData, and RuleSet files. You describe what to look at, what a match means, and whether to block or score. The YAML you export is what the operator compiles.", `<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create"`, "Create a rule")}${button("pf-m-secondary", `data-action="load-example" data-file="rules.yaml"`, "Open the OWASP CRS example")}${button("pf-m-secondary", `data-action="load-example" data-file="headers.yml"`, "Open a small example")}${button("pf-m-secondary", `data-action="import"`, "Import YAML")}</div>`)}
+    ${pageHead("Coraza operator", "Write the rule. Leave the SecLang syntax for the export.", "Rule Studio reads RuleSource, RuleData, and RuleSet files. You describe what to look at, what a match means, and whether to block or score. The YAML you export is what the operator compiles.", `<div class="pf-v6-l-flex pf-m-space-items-sm">${reload}${button(reload ? "pf-m-secondary" : "pf-m-primary", `data-action="create"`, "Create a rule")}${button("pf-m-secondary", `data-action="load-example" data-file="rules.yaml"`, "Open the OWASP CRS example")}${button("pf-m-secondary", `data-action="load-example" data-file="headers.yml"`, "Open a small example")}${button("pf-m-secondary", `data-action="import"`, "Import YAML")}</div>`)}
     <div class="pf-v6-l-gallery pf-m-gutter">${cards}</div>
   </div>`;
 }
@@ -646,7 +660,7 @@ function ruleForm(ed, link) {
     ${block("What a match is", `${formGroup("Match", select(`data-bind="operator" data-rerender="1"`, options.map((item) => `<option value="${esc(item.name)}" ${item.name === operator.name ? "selected" : ""}>${esc(item.label)}</option>`).join("")))}${meta.needsArg ? formGroup(operator.name === "rx" ? "Regular expression" : "Value", area(`data-bind="arg" rows="${operator.name === "rx" ? 5 : 2}" spellcheck="false" class="studio-mono"`, esc(operator.arg))) : ""}${meta.hint ? hint(esc(meta.hint)) : ""}${check(`data-bind="negated" ${operator.negated ? "checked" : ""}`, "Invert the match")}`)}`}
     ${transformBlock(actions, 0)}
     ${conditionBlock(ed)}
-    ${block("Score and tags", `${scoreBlock(actions)}<div class="pf-v6-l-flex pf-m-space-items-sm">${actions.tags.map((tag, index) => chipButton(`data-action="remove-tag" data-index="${index}"`, `${tag} ×`)).join("")}</div>${formGroup("Add a tag", input(`id="tag-input" placeholder="attack-sqli, CVE-2025-1234, virtual-patch"`))}`)}
+    ${block("Score and tags", `${scoreBlock(actions)}${tagEditor(actions.tags, "tag-input", "remove-tag", "add-tag")}`)}
         ${block("Identity and log", `<div class="studio-split">${formGroup("Rule id", `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm">${input(`data-bind="id" value="${esc(actions.id)}"`)}${button("pf-m-link pf-m-inline", `data-action="suggest-id"`, "Use a free id")}</div>`)}${formGroup("Version or CVE", input(`data-bind="ver" value="${esc(actions.ver)}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}</div>${formGroup("Log detail", input(`data-bind="logdata" value="${esc(actions.logdata)}"`))}<div class="studio-split">${formGroup("Logging", select(`data-bind="log"`, `<option value="" ${actions.log === "" ? "selected" : ""}>Leave to the default action</option><option value="log" ${actions.log === "log" ? "selected" : ""}>Write a log line</option><option value="nolog" ${actions.log === "nolog" ? "selected" : ""}>Do not log</option>`))}${formGroup("Audit log", select(`data-bind="audit"`, `<option value="" ${actions.audit === "" ? "selected" : ""}>Default</option><option value="auditlog" ${actions.audit === "auditlog" ? "selected" : ""}>Include in the audit log</option><option value="noauditlog" ${actions.audit === "noauditlog" ? "selected" : ""}>Keep it out of the audit log</option>`))}</div><p class="pf-v6-c-helper-text" id="id-warning"></p>`)}
     ${block("More control", `${check(`data-bind="capture" ${actions.capture ? "checked" : ""}`, "Keep the matched text for the log message")}${check(`data-bind="multiMatch" ${actions.multiMatch ? "checked" : ""}`, "Try the match again after every transformation")}${formGroup("Skip ahead to a marker", input(`data-bind="skipAfter" value="${esc(actions.skipAfter)}"`))}${formGroup("Engine controls, one per line", area(`data-bind="ctls" rows="3" spellcheck="false" class="studio-mono"`, esc(actions.ctls.join("\n"))))}${formGroup("Other instructions, one per line", area(`data-bind="other" rows="3" spellcheck="false" class="studio-mono"`, esc(actions.other.map((item) => (item.value ? `${item.key}:${item.value}` : item.key)).join("\n"))))}${hint("Controls look like <code>requestBodyProcessor=JSON</code>. Other instructions are passed through, for example <code>initcol:ip=%{remote_addr}</code>.")}`)}
   </div>`;
@@ -735,7 +749,7 @@ function builderHtml(state) {
         ${examples}
         <div class="studio-stack">${rows}</div>
         ${button("pf-m-secondary", `data-action="add-match"`, "Add another condition")}
-        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${formGroup("Log message, if you want one", input(`data-build="message" value="${esc(form.message)}" placeholder="Shown in the audit log. Leave blank to describe the match."`))}`)}
+        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${tagEditor(builderTags(form), "builder-tag-input", "remove-builder-tag", "add-builder-tag")}${formGroup("Log message, if you want one", input(`data-build="message" value="${esc(form.message)}" placeholder="Shown in the audit log. Leave blank to describe the match."`))}`)}
         ${errorLine("builder-error", form.error)}
         <div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="save-builder"`, form.isNew ? "Create rule" : "Save rule")}${button("pf-m-secondary", `data-action="download-builder"`, "Download YAML")}${button("pf-m-secondary", `data-action="builder-advanced"`, "Open the full editor")}${canDelete ? button("pf-m-danger", `data-action="delete-owned" data-doc="${esc(doc.id)}" data-id="${esc(form.uid)}"`, "Delete rule") : ""}</div>
         ${hint("The full editor is for transforms, anomaly points, and rules that are already more than a match.")}

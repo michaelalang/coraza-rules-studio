@@ -1,5 +1,18 @@
+:host {
+  display: block;
+  height: 100%;
+}
+
 [hidden] {
   display: none !important;
+}
+
+.studio-access {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  margin: 0;
+  border-radius: 0;
 }
 
 .pf-v6-c-page > .pf-v6-c-page__main {
@@ -45,7 +58,6 @@
   width: 100%;
   min-width: 0;
   column-gap: var(--pf-t--global--spacer--md);
-  padding-inline-end: 3.25rem;
 }
 
 .pf-v6-c-masthead__brand {
@@ -75,68 +87,6 @@
 
 .studio-masthead > .pf-v6-c-button {
   flex: 0 0 auto;
-}
-
-.studio-theme {
-  --studio-theme-pad: 0.15rem;
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 50%;
-  inset-inline-end: var(--pf-t--global--spacer--md);
-  display: inline-flex;
-  align-items: center;
-  width: 3.25rem;
-  height: 1.65rem;
-  margin: 0;
-  padding: var(--studio-theme-pad);
-  transform: translateY(-50%);
-  color: var(--pf-t--global--icon--color--subtle);
-  background: var(--pf-t--global--background--color--secondary--default);
-  border: var(--pf-t--global--border--width--control--default, 1px) solid var(--pf-t--global--border--color--default);
-  border-radius: var(--pf-t--global--border--radius--full, 999px);
-  cursor: pointer;
-}
-
-.studio-theme::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  inset-block: var(--studio-theme-pad);
-  inset-inline-start: var(--studio-theme-pad);
-  width: calc(50% - var(--studio-theme-pad));
-  background: var(--pf-t--global--color--brand--default);
-  border-radius: inherit;
-  transition: transform 160ms ease;
-}
-
-.studio-theme[aria-pressed="true"]::before {
-  transform: translateX(100%);
-}
-
-.studio-theme__icon {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex: 1 1 50%;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.7rem;
-  line-height: 1;
-}
-
-.studio-theme .fas {
-  line-height: 1;
-}
-
-.studio-theme[aria-pressed="false"] .studio-theme__icon:first-child,
-.studio-theme[aria-pressed="true"] .studio-theme__icon:last-child {
-  color: var(--pf-t--global--icon--color--on-brand);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-theme::before {
-    transition: none;
-  }
 }
 
 .studio-files {
@@ -286,9 +236,10 @@ button.pf-v6-c-nav__link {
   align-items: start;
 }
 
-.studio-preview-wrap {
-  position: sticky;
-  top: var(--pf-t--global--spacer--md);
+.studio-preview-wrap,
+.studio-editor .pf-v6-c-card {
+  position: relative;
+  background: var(--pf-t--global--background--color--primary--default);
 }
 
 .studio-preview,

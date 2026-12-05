@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { accessSummary, clusterContextAction, describeHostContext, savedClusterMatches, yamlFromClusterItems } from "../js/cluster.js";
+import { parseWorkspace } from "../js/cr.js";
+
+const apiVersion = "waf.k8s.coraza.io/v1alpha1";
+
+test("cluster yaml keeps the selected namespace and a custom/xxx version", () => {
+  const rules = [
+    "SecRule REQUEST_HEADERS:User-Agent \"@streq curl\" \\",
+    "    \"id:1000001,\\",
+    "    phase:1,\\",
+    "    deny,\\",
+    "    status:403,\\",
+    "    t:none,\\",
+    "    ver:'custom/xxx'\"",
+  ].join("\n");
+  const yaml = yamlFromClusterItems([
+    { apiVersion, kind: "RuleSource", metadata: { name: "block", namespace: "shop" }, spec: { rules } },
+    { apiVersion, kind: "RuleSource", metadata: { name: "other", namespace: "other" }, spec: { rules: "SecRule ARGS \"@rx no\" \"id:2,phase:2,deny\"" } },
+    { apiVersion, kind: "Engine", metadata: { name: "waf", namespace: "shop" }, spec: {} },
+    { apiVersion, kind: "RuleSet", metadata: { name: "default-ruleset", namespace: "shop" }, spec: { sources: [{ name: "block" }] } },
+  ], "shop");
+  const ws = parseWorkspace(yaml);
+  assert.deepEqual(ws.docs.map((doc) => doc.kind), ["RuleSource", "RuleSet"]);
+  assert.equal(ws.docs[0].name, "block");
+  assert.equal(ws.docs[0].namespace, "shop");
+  assert.equal(ws.docs[0].pieces.find((piece) => piece.links?.[0]?.actions?.id === "1000001").links[0].actions.ver, "custom/xxx");
+  assert.deepEqual(ws.docs[1].sources.map((item) => item.name), ["block"]);
+  assert.equal(yaml.includes("namespace: other"), false);
+});
+
+test("read-only access is a warning and all-namespaces is refused", () => {
+  const reviews = {
+    rulesources: { list: true, create: false, update: false, patch: false, delete: false },
+    rulesets: { list: true, create: false, update: false, patch: false, delete: false },
+    ruledata: { list: true, create: false, update: false, patch: false, delete: false },
+  };
+  assert.equal(accessSummary(reviews).readOnly, true);
+  reviews.rulesources.update = true;
+  assert.equal(accessSummary(reviews).readOnly, false);
+  assert.equal(accessSummary({ rulesources: { list: null, create: false, update: false, patch: false, delete: false } }).loading, true);
+  const denied = {
+    rulesources: { list: false, create: false, update: false, patch: false, delete: false },
+    rulesets: { list: false, create: false, update: false, patch: false, delete: false },
+    ruledata: { list: false, create: false, update: false, patch: false, delete: false },
+  };
+  assert.equal(accessSummary(denied).listDenied, true);
+  assert.equal(describeHostContext({ readOnly: true, namespace: "shop" }).title, "Read-only access");
+  assert.match(describeHostContext({ readOnly: true, namespace: "shop" }).text, /namespace shop/);
+  assert.equal(describeHostContext({ allNamespaces: true }).title, "Select a namespace");
+  assert.equal(describeHostContext({ namespace: "shop", readOnly: false }).text, "");
+});
+
+test("a rule removal is not reloaded from an unchanged or failed cluster read", () => {
+  assert.equal(clusterContextAction({ dirty: true }), "keep");
+  assert.equal(clusterContextAction({ sameBaseline: true, dirty: true }), "banner");
+  assert.equal(clusterContextAction({ error: "timed out", dirty: false }), "banner");
+  assert.equal(clusterContextAction({ pending: true }), "ignore");
+  assert.equal(clusterContextAction({ awaitingSave: true, saveMatches: false, dirty: false }), "keep");
+  assert.equal(clusterContextAction({ awaitingSave: true, saveMatches: true }), "adopt");
+  assert.equal(clusterContextAction({}), "replace");
+  const items = [{ kind: "RuleSource", metadata: { name: "block-attack" }, spec: { rules: "SecRule ARGS \"@rx x\" \"id:1,phase:1,deny\"\n" } }];
+  assert.equal(savedClusterMatches(items, [{ kind: "RuleSource", name: "block-attack", spec: { rules: "SecRule ARGS \"@rx x\" \"id:1,phase:1,deny\"" } }]), true);
+  assert.equal(savedClusterMatches(items, [{ kind: "RuleSource", name: "block-attack", spec: { rules: "SecRule ARGS \"@rx y\" \"id:1,phase:1,deny\"" } }]), false);
+  assert.equal(savedClusterMatches([], [{ kind: "RuleSource", name: "block-attack", deleted: true }]), true);
+});

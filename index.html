@@ -6,15 +6,17 @@
     <title>Rule Studio</title>
     <script>
       try {
-        var theme = localStorage.getItem("rule-studio-theme");
-        if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        if (theme === "dark") document.documentElement.classList.add("pf-v6-theme-dark");
+        if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.classList.add("pf-v6-theme-dark");
       } catch (e) {}
     </script>
     <link rel="stylesheet" href="vendor/patternfly/patternfly.min.css" />
     <link rel="stylesheet" href="css/studio.css" />
   </head>
   <body>
+    <div id="access-banner" class="pf-v6-c-alert pf-m-warning studio-access" role="status" hidden>
+      <h2 class="pf-v6-c-alert__title" id="access-banner-title"></h2>
+      <div class="pf-v6-c-alert__description" id="access-banner-text"></div>
+    </div>
     <div class="pf-v6-c-page">
       <header class="pf-v6-c-masthead">
         <div class="pf-v6-c-masthead__main">
@@ -44,14 +46,11 @@
                 </button>
                 <div class="studio-file-menu" id="file-menu" role="menu" hidden></div>
               </div>
+              <button class="pf-v6-c-button pf-m-secondary" type="button" id="reload-cluster" data-action="reload-cluster" hidden>Load namespace</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="import">Import</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" id="export-btn" data-action="export">Export</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="create">New rule</button>
               <button class="pf-v6-c-button pf-m-primary" type="button" data-action="incident">Virtual patch</button>
-              <button class="studio-theme" type="button" id="theme-toggle" data-action="theme" aria-pressed="false" aria-label="Switch to dark mode">
-                <span class="studio-theme__icon" aria-hidden="true"><i class="fas fa-sun"></i></span>
-                <span class="studio-theme__icon" aria-hidden="true"><i class="fas fa-moon"></i></span>
-              </button>
             </div>
           </div>
         </div>
