@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rule Studio</title>
+    <script>
+      try {
+        var theme = localStorage.getItem("rule-studio-theme");
+        if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        if (theme === "dark") document.documentElement.classList.add("pf-v6-theme-dark");
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="vendor/patternfly/patternfly.min.css" />
+    <link rel="stylesheet" href="css/studio.css" />
+  </head>
+  <body>
+    <div class="pf-v6-c-page">
+      <header class="pf-v6-c-masthead">
+        <div class="pf-v6-c-masthead__main">
+          <div class="pf-v6-c-masthead__brand">
+            <div class="pf-v6-c-masthead__toggle">
+              <button class="pf-v6-c-button pf-m-secondary studio-nav-toggle" type="button" id="nav-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+            </div>
+            <button class="pf-v6-c-button pf-m-plain" type="button" data-action="home">
+              <span class="pf-v6-c-title pf-m-md">Rule Studio</span>
+            </button>
+          </div>
+          <div class="pf-v6-c-masthead__content">
+            <div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm studio-masthead">
+              <div class="pf-v6-c-text-input-group studio-search">
+                <div class="pf-v6-c-text-input-group__main">
+                  <span class="pf-v6-c-text-input-group__text">
+                    <span class="pf-v6-c-form-control">
+                      <input id="search" type="search" aria-label="Search rules" placeholder="Search by message, id, CVE, or family" autocomplete="off" />
+                    </span>
+                  </span>
+                </div>
+              </div>
+              <div class="studio-files" id="file-switcher" hidden>
+                <button class="pf-v6-c-button pf-m-secondary" type="button" id="file-switcher-toggle" data-action="toggle-files" aria-expanded="false" aria-haspopup="menu" aria-controls="file-menu">
+                  <span id="file-name"></span>
+                  <span class="pf-v6-c-badge pf-m-read" id="file-count" hidden></span>
+                </button>
+                <div class="studio-file-menu" id="file-menu" role="menu" hidden></div>
+              </div>
+              <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="import">Import</button>
+              <button class="pf-v6-c-button pf-m-secondary" type="button" id="export-btn" data-action="export">Export</button>
+              <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="create">New rule</button>
+              <button class="pf-v6-c-button pf-m-primary" type="button" data-action="incident">Virtual patch</button>
+              <button class="studio-theme" type="button" id="theme-toggle" data-action="theme" aria-pressed="false" aria-label="Switch to dark mode">
+                <span class="studio-theme__icon" aria-hidden="true"><i class="fas fa-sun"></i></span>
+                <span class="studio-theme__icon" aria-hidden="true"><i class="fas fa-moon"></i></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <div class="pf-v6-c-page__sidebar" id="sidebar">
+        <div class="pf-v6-c-page__sidebar-main">
+          <div class="pf-v6-c-page__sidebar-body">
+            <nav class="pf-v6-c-nav" id="nav" aria-label="Rule sources"></nav>
+          </div>
+        </div>
+      </div>
+      <main class="pf-v6-c-page__main" tabindex="-1">
+        <section class="pf-v6-c-page__main-section pf-m-fill">
+          <div class="pf-v6-c-page__main-body" id="main"></div>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="pf-v6-c-alert pf-m-info studio-toast" role="status">
+      <p class="pf-v6-c-alert__title" id="toast-text"></p>
+    </div>
+    <input id="file-input" type="file" hidden accept=".yaml,.yml,.conf,text/yaml,text/plain" />
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>

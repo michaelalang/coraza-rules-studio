@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { blankRow, builderFromLinks, builderSentence, linksFromBuilder } from "../js/builder.js";
+import { splitVarTokens } from "../js/seclang.js";
+
+function form(rows, extra = {}) {
+  return {
+    message: "",
+    outcome: "deny",
+    status: "403",
+    ruleId: "1000001",
+    rows,
+    ...extra,
+  };
+}
+
+test("a named header equals a value", () => {
+  const built = linksFromBuilder(form([{ ...blankRow(), name: "User-Agent", value: "curl" }]), "1000001");
+  assert.equal(built.ok, true);
+  assert.equal(built.phase, "1");
+  assert.equal(built.links.length, 1);
+  const link = built.links[0];
+  assert.equal(link.variablesRaw, "REQUEST_HEADERS:User-Agent");
+  assert.equal(link.operator.name, "streq");
+  assert.equal(link.operator.arg, "curl");
+  assert.equal(link.actions.disruptive, "deny");
+  assert.equal(link.actions.status, "403");
+  assert.match(builderSentence(form([{ ...blankRow(), name: "User-Agent", value: "curl" }])), /User-Agent header equals curl/);
+  const back = builderFromLinks(built.links);
+  assert.equal(back.rows[0].place, "header");
+  assert.equal(back.rows[0].scope, "named");
+  assert.equal(back.rows[0].name, "User-Agent");
+  assert.equal(back.rows[0].compare, "equals");
+  assert.equal(back.rows[0].value, "curl");
+  assert.equal(back.outcome, "deny");
+});
+
+test("several conditions become one chain and keep each place", () => {
+  const built = linksFromBuilder(form([
+    { place: "parameter", scope: "named", name: "id", compare: "contains", value: "1' OR '1" },
+    { place: "path", scope: "named", name: "", compare: "starts", value: "/admin" },
+    { place: "method", scope: "named", name: "", compare: "equals", value: "post" },
+  ]), "1000002");
+  assert.equal(built.ok, true);
+  assert.equal(built.phase, "2");
+  assert.equal(built.links.length, 3);
+  assert.equal(built.links[0].variablesRaw, "ARGS:id");
+  assert.equal(built.links[0].operator.name, "contains");
+  assert.equal(built.links[0].operator.arg, "1' OR '1");
+  assert.equal(built.links[0].actions.disruptive, "deny");
+  assert.equal(built.links[1].variablesRaw, "REQUEST_FILENAME");
+  assert.equal(built.links[1].operator.name, "beginsWith");
+  assert.equal(built.links[1].actions.id, "");
+  assert.equal(built.links[2].operator.arg, "POST");
+  const back = builderFromLinks(built.links);
+  assert.deepEqual(back.rows.map((row) => [row.place, row.name, row.compare, row.value]), [
+    ["parameter", "id", "contains", "1' OR '1"],
+    ["path", "", "starts", "/admin"],
+    ["method", "", "equals", "POST"],
+  ]);
+});
+
+test("any cookie, a client address, a missing header, and a long value", () => {
+  const cookie = linksFromBuilder(form([{ place: "cookie", scope: "any", name: "", compare: "sqli", value: "" }]), "1000003");
+  assert.equal(cookie.links[0].variablesRaw, "REQUEST_COOKIES");
+  assert.equal(cookie.links[0].operator.name, "detectSQLi");
+  assert.equal(builderFromLinks(cookie.links).rows[0].compare, "sqli");
+
+  const client = linksFromBuilder(form([{ place: "client", scope: "named", name: "", compare: "equals", value: "203.0.113.10" }], { outcome: "log" }), "1000004");
+  assert.equal(client.links[0].operator.name, "ipMatch");
+  assert.equal(client.links[0].actions.disruptive, "pass");
+  assert.equal(builderFromLinks(client.links).outcome, "log");
+
+  const missing = linksFromBuilder(form([{ place: "header", scope: "named", name: "X-Request-Id", compare: "missing", value: "" }]), "1000005");
+  assert.equal(missing.links[0].variablesRaw, "&REQUEST_HEADERS:X-Request-Id");
+  assert.equal(missing.links[0].operator.name, "eq");
+  assert.deepEqual(splitVarTokens(missing.links[0].variablesRaw), ["&REQUEST_HEADERS:X-Request-Id"]);
+  assert.equal(builderFromLinks(missing.links).rows[0].compare, "missing");
+
+  const longer = linksFromBuilder(form([{ place: "header", scope: "any", name: "", compare: "longer", value: "8192" }], { outcome: "score", status: "" }), "1000006");
+  assert.equal(longer.phase, "1");
+  assert.equal(longer.links[0].operator.name, "gt");
+  assert.deepEqual(longer.links[0].actions.transforms, ["none", "length"]);
+  assert.equal(longer.links[0].actions.disruptive, "block");
+  assert.equal(builderFromLinks(longer.links).rows[0].compare, "longer");
+});
+
+test("several header names share one match", () => {
+  const built = linksFromBuilder(form([{
+    ...blankRow(),
+    names: ["Content-Encoding", "Accept-Encoding"],
+    compare: "equals",
+    value: "gzip",
+  }]), "1000008");
+  assert.equal(built.ok, true);
+  assert.equal(built.links.length, 1);
+  assert.equal(built.links[0].variablesRaw, "REQUEST_HEADERS:Content-Encoding|REQUEST_HEADERS:Accept-Encoding");
+  assert.equal(built.links[0].operator.name, "streq");
+  assert.equal(built.links[0].operator.arg, "gzip");
+  assert.match(builderSentence(form([{ ...blankRow(), names: ["Content-Encoding", "Accept-Encoding"], value: "gzip" }])), /Content-Encoding or Accept-Encoding header equals gzip/);
+  const back = builderFromLinks(built.links);
+  assert.deepEqual(back.rows[0].names, ["Content-Encoding", "Accept-Encoding"]);
+  assert.equal(back.rows[0].name, "Content-Encoding");
+  assert.equal(back.rows[0].value, "gzip");
+});
+
+test("a header name cannot include the value", () => {
+  const built = linksFromBuilder(form([{ ...blankRow(), name: "User Agent", value: "curl" }]), "1000007");
+  assert.equal(built.ok, false);
+  assert.match(built.error, /name/);
+});
