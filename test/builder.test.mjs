@@ -109,3 +109,18 @@ test("a header name cannot include the value", () => {
   assert.equal(built.ok, false);
   assert.match(built.error, /name/);
 });
+
+test("a version of custom/xxx is kept through the full editor round trip", () => {
+  const built = linksFromBuilder(form([{ ...blankRow(), name: "User-Agent", value: "curl" }], { version: "custom/xxx" }), "1000009");
+  assert.equal(built.ok, true);
+  assert.equal(built.links[0].actions.ver, "custom/xxx");
+  assert.match(built.text, /ver:'custom\/xxx'/);
+  const back = builderFromLinks(built.links);
+  assert.equal(back.version, "custom/xxx");
+  const again = linksFromBuilder(back, back.ruleId);
+  assert.equal(again.ok, true);
+  assert.equal(again.links[0].actions.ver, "custom/xxx");
+  back.version = "CVE-2026-111497";
+  const cve = linksFromBuilder(back, back.ruleId);
+  assert.equal(cve.links[0].actions.ver, "CVE-2026-111497");
+});

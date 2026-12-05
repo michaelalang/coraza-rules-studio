@@ -123,6 +123,39 @@ test("variable lists with exclusions and XML round-trip as tokens", () => {
   assert.equal(splitVarTokens(regex).join("|"), regex);
 });
 
+test("editing a version of custom/xxx replaces the loaded rule text", () => {
+  const yaml = [
+    "apiVersion: waf.k8s.coraza.io/v1alpha1",
+    "kind: RuleSource",
+    "metadata:",
+    "  name: custom-rules",
+    "spec:",
+    "  rules: |",
+    "    SecRule REQUEST_HEADERS:User-Agent \"@streq curl\" \\",
+    "        \"id:1000001,\\",
+    "        phase:1,\\",
+    "        deny,\\",
+    "        status:403,\\",
+    "        t:none,\\",
+    "        msg:'blocked',\\",
+    "        ver:'custom/1'\"",
+    "",
+  ].join("\n");
+  const ws = parseWorkspace(yaml);
+  const piece = ws.docs[0].pieces.find((item) => item.links?.[0]?.actions?.id === "1000001");
+  assert.equal(piece.links[0].actions.ver, "custom/1");
+  piece.links[0].actions.ver = "custom/xxx";
+  const text = serializeLinks(piece.links);
+  piece.text = text;
+  piece.generated = text;
+  piece.dirty = true;
+  const out = serializeWorkspace(ws);
+  assert.match(out, /ver:'custom\/xxx'/);
+  assert.doesNotMatch(out, /ver:'custom\/1'/);
+  const again = parseWorkspace(out);
+  assert.equal(again.docs[0].pieces.find((item) => item.links?.[0]?.actions?.id === "1000001").links[0].actions.ver, "custom/xxx");
+});
+
 test("an edited rule serializes, reparses, and leaves the rest of the file intact", () => {
   const ws = parseWorkspace(headersYaml);
   const piece = ws.docs[0].pieces.find((item) => item.links?.[0]?.actions?.id === "10001");

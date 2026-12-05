@@ -260,7 +260,7 @@ export function linksFromBuilder(form, id) {
   starter.msg = (form.message || "").trim() || defaultMessage(rows);
   starter.logdata = "Matched %{MATCHED_VAR_NAME}: %{MATCHED_VAR}";
   starter.severity = form.outcome === "log" ? "INFO" : "CRITICAL";
-  starter.ver = "custom/1";
+  starter.ver = String(form.version ?? "custom/1").trim() || "custom/1";
   starter.tags = tags;
   starter.log = "log";
   if (form.outcome === "score") {
@@ -408,6 +408,7 @@ export function builderFromLinks(links) {
     outcome,
     status: first.status || "403",
     ruleId: first.id || "",
+    version: first.ver || "custom/1",
     rows: parsed.map((item) => item.row),
   };
 }

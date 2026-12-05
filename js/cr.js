@@ -419,8 +419,16 @@ export function injectYaml({ name, rules, apiVersion = "waf.k8s.coraza.io/v1alph
   return `# RuleSource ${name} and the RuleSet ${setName} that runs it.\n${singleRuleSource(name, rules, apiVersion)}---\n${set}`;
 }
 
+function docChanged(doc) {
+  return Boolean(
+    doc.dirty
+    || (doc.pieces || []).some((piece) => piece.dirty)
+    || (doc.files || []).some((file) => file.dirty),
+  );
+}
+
 export function emitDoc(doc) {
-  if (!doc.dirty && doc.originalText != null) return doc.originalText;
+  if (!docChanged(doc) && doc.originalText != null) return doc.originalText;
   if (doc.kind === "RuleSource") return emitRuleSource(doc);
   if (doc.kind === "RuleData") return emitRuleData(doc);
   if (doc.kind === "RuleSet") return emitRuleSet(doc);
@@ -428,12 +436,12 @@ export function emitDoc(doc) {
 }
 
 export function serializeWorkspace(ws) {
-  if (ws.docs.every((doc) => !doc.dirty)) return ws.original;
+  if (!ws.docs.some(docChanged)) return ws.original;
   return ws.docs.map(emitDoc).join("---\n");
 }
 
 export function workspaceDirty(ws) {
-  return Boolean(ws && ws.docs.some((doc) => doc.dirty));
+  return Boolean(ws && ws.docs.some(docChanged));
 }
 
 export function findDoc(ws, id) {

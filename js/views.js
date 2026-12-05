@@ -553,6 +553,18 @@ function searchHtml(state) {
     <div class="studio-rules">${cards}</div></div>`;
 }
 
+function replayPanel(state) {
+  const replay = state.replay || { method: "GET", path: "/", query: "", client: "", body: "", headers: [{ name: "", value: "" }], result: null };
+  const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+  const headers = (replay.headers || [{ name: "", value: "" }]).map((row, index) => `<div class="studio-name-line">${input(`data-replay="header-name" data-index="${index}" value="${esc(row.name)}" placeholder="Header name" aria-label="Header name ${index + 1}" autocomplete="off"`)}${input(`data-replay="header-value" data-index="${index}" value="${esc(row.value)}" placeholder="Header value" aria-label="Header value ${index + 1}" autocomplete="off"`)}${button("pf-m-link pf-m-inline", `data-action="replay-remove-header" data-index="${index}"`, "Remove")}</div>`).join("");
+  const result = replay.result;
+  const tone = result?.tone === "bad" || result?.tone === "error" ? "pf-m-danger" : result?.tone === "warn" ? "pf-m-warning" : result?.tone === "ok" ? "pf-m-success" : "pf-m-info";
+  const outcome = result
+    ? `<div class="pf-v6-c-alert ${tone}" id="replay-result"><h3 class="pf-v6-c-alert__title">${esc(result.title)}</h3><div class="pf-v6-c-alert__description">${esc(result.detail)}</div></div>`
+    : `<p class="pf-v6-c-helper-text" id="replay-result" hidden></p>`;
+  return block("Check this rule", `${hint("Compiles the SecLang, then runs it against a sample request.")}${formGroup("Method", select(`data-replay="method"`, methods.map((method) => `<option value="${method}" ${replay.method === method ? "selected" : ""}>${method}</option>`).join("")))}${formGroup("Path", input(`data-replay="path" value="${esc(replay.path || "/")}" autocomplete="off" spellcheck="false"`))}${formGroup("Query string", input(`data-replay="query" value="${esc(replay.query || "")}" placeholder="id=1" autocomplete="off" spellcheck="false"`))}<div class="pf-v6-c-form__group"><div class="pf-v6-c-form__group-label"><span class="pf-v6-c-form__label"><span class="pf-v6-c-form__label-text">Headers</span></span></div><div class="pf-v6-c-form__group-control studio-stack">${headers}${button("pf-m-link pf-m-inline", `data-action="replay-add-header"`, "Add a header")}</div></div>${formGroup("Body", area(`data-replay="body" rows="3" spellcheck="false"`, esc(replay.body || "")))}${formGroup("Client address", input(`data-replay="client" value="${esc(replay.client || "")}" placeholder="203.0.113.10" autocomplete="off" spellcheck="false"`))}${button("pf-m-secondary", `data-action="replay-run"`, "Compile and check")}${outcome}`);
+}
+
 function editorHtml(state) {
   const ed = state.editor;
   if (!ed) return "";
@@ -592,7 +604,7 @@ function editorHtml(state) {
       </div>
       <aside class="studio-stack">
         ${codeBlock("SecLang", button("pf-m-link", `data-action="toggle-seclang"`, ed.seclang ? "Use the form" : "Edit SecLang"), previewBody)}
-        ${hint("Compilation and request replay will live here. This is the text the operator compiles.")}
+        ${replayPanel(state)}
       </aside>
     </div>
   </div>`;
@@ -635,7 +647,7 @@ function ruleForm(ed, link) {
     ${transformBlock(actions, 0)}
     ${conditionBlock(ed)}
     ${block("Score and tags", `${scoreBlock(actions)}<div class="pf-v6-l-flex pf-m-space-items-sm">${actions.tags.map((tag, index) => chipButton(`data-action="remove-tag" data-index="${index}"`, `${tag} ×`)).join("")}</div>${formGroup("Add a tag", input(`id="tag-input" placeholder="attack-sqli, CVE-2025-1234, virtual-patch"`))}`)}
-    ${block("Identity and log", `<div class="studio-split">${formGroup("Rule id", `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm">${input(`data-bind="id" value="${esc(actions.id)}"`)}${button("pf-m-link pf-m-inline", `data-action="suggest-id"`, "Use a free id")}</div>`)}${formGroup("Version or CVE", input(`data-bind="ver" value="${esc(actions.ver)}"`))}</div>${formGroup("Log detail", input(`data-bind="logdata" value="${esc(actions.logdata)}"`))}<div class="studio-split">${formGroup("Logging", select(`data-bind="log"`, `<option value="" ${actions.log === "" ? "selected" : ""}>Leave to the default action</option><option value="log" ${actions.log === "log" ? "selected" : ""}>Write a log line</option><option value="nolog" ${actions.log === "nolog" ? "selected" : ""}>Do not log</option>`))}${formGroup("Audit log", select(`data-bind="audit"`, `<option value="" ${actions.audit === "" ? "selected" : ""}>Default</option><option value="auditlog" ${actions.audit === "auditlog" ? "selected" : ""}>Include in the audit log</option><option value="noauditlog" ${actions.audit === "noauditlog" ? "selected" : ""}>Keep it out of the audit log</option>`))}</div><p class="pf-v6-c-helper-text" id="id-warning"></p>`)}
+        ${block("Identity and log", `<div class="studio-split">${formGroup("Rule id", `<div class="pf-v6-l-flex pf-m-align-items-center pf-m-space-items-sm">${input(`data-bind="id" value="${esc(actions.id)}"`)}${button("pf-m-link pf-m-inline", `data-action="suggest-id"`, "Use a free id")}</div>`)}${formGroup("Version or CVE", input(`data-bind="ver" value="${esc(actions.ver)}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}</div>${formGroup("Log detail", input(`data-bind="logdata" value="${esc(actions.logdata)}"`))}<div class="studio-split">${formGroup("Logging", select(`data-bind="log"`, `<option value="" ${actions.log === "" ? "selected" : ""}>Leave to the default action</option><option value="log" ${actions.log === "log" ? "selected" : ""}>Write a log line</option><option value="nolog" ${actions.log === "nolog" ? "selected" : ""}>Do not log</option>`))}${formGroup("Audit log", select(`data-bind="audit"`, `<option value="" ${actions.audit === "" ? "selected" : ""}>Default</option><option value="auditlog" ${actions.audit === "auditlog" ? "selected" : ""}>Include in the audit log</option><option value="noauditlog" ${actions.audit === "noauditlog" ? "selected" : ""}>Keep it out of the audit log</option>`))}</div><p class="pf-v6-c-helper-text" id="id-warning"></p>`)}
     ${block("More control", `${check(`data-bind="capture" ${actions.capture ? "checked" : ""}`, "Keep the matched text for the log message")}${check(`data-bind="multiMatch" ${actions.multiMatch ? "checked" : ""}`, "Try the match again after every transformation")}${formGroup("Skip ahead to a marker", input(`data-bind="skipAfter" value="${esc(actions.skipAfter)}"`))}${formGroup("Engine controls, one per line", area(`data-bind="ctls" rows="3" spellcheck="false" class="studio-mono"`, esc(actions.ctls.join("\n"))))}${formGroup("Other instructions, one per line", area(`data-bind="other" rows="3" spellcheck="false" class="studio-mono"`, esc(actions.other.map((item) => (item.value ? `${item.key}:${item.value}` : item.key)).join("\n"))))}${hint("Controls look like <code>requestBodyProcessor=JSON</code>. Other instructions are passed through, for example <code>initcol:ip=%{remote_addr}</code>.")}`)}
   </div>`;
 }
@@ -723,7 +735,7 @@ function builderHtml(state) {
         ${examples}
         <div class="studio-stack">${rows}</div>
         ${button("pf-m-secondary", `data-action="add-match"`, "Add another condition")}
-        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Log message, if you want one", input(`data-build="message" value="${esc(form.message)}" placeholder="Shown in the audit log. Leave blank to describe the match."`))}`)}
+        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${formGroup("Log message, if you want one", input(`data-build="message" value="${esc(form.message)}" placeholder="Shown in the audit log. Leave blank to describe the match."`))}`)}
         ${errorLine("builder-error", form.error)}
         <div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="save-builder"`, form.isNew ? "Create rule" : "Save rule")}${button("pf-m-secondary", `data-action="download-builder"`, "Download YAML")}${button("pf-m-secondary", `data-action="builder-advanced"`, "Open the full editor")}${canDelete ? button("pf-m-danger", `data-action="delete-owned" data-doc="${esc(doc.id)}" data-id="${esc(form.uid)}"`, "Delete rule") : ""}</div>
         ${hint("The full editor is for transforms, anomaly points, and rules that are already more than a match.")}
@@ -731,6 +743,7 @@ function builderHtml(state) {
       <aside class="studio-stack">
         ${codeBlock("SecLang preview", "", `<pre class="pf-v6-c-code-block__pre studio-preview${preview.ready ? "" : " is-placeholder"}" id="builder-preview">${esc(preview.text || "The rule appears here when each condition has a value.")}</pre>`)}
         <p class="pf-v6-c-helper-text" id="builder-phase">${esc(preview.phase)}</p>
+        ${replayPanel(state)}
       </aside>
     </div>
   </div>`;

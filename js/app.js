@@ -1,6 +1,7 @@
 import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, workspaceDirty } from "./cr.js";
 import { blankRow, builderFromLinks, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
+import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
 import { cloneLinks, emptyActions, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
 import { isStudioRule, sourceMeta } from "./catalog.js";
@@ -16,6 +17,15 @@ const state = {
   editor: null,
   incident: null,
   builder: null,
+  replay: {
+    method: "GET",
+    path: "/",
+    query: "",
+    client: "",
+    body: "",
+    headers: [{ name: "User-Agent", value: "" }],
+    result: null,
+  },
   query: "",
 };
 
@@ -317,6 +327,7 @@ function builderSnapshot(form) {
     outcome: form.outcome,
     status: form.status,
     ruleId: form.ruleId,
+    version: form.version || "custom/1",
     rows: form.rows,
   });
 }
@@ -328,8 +339,10 @@ function openBuilder({ docId = "", uid = null, isNew = true, existing = null } =
     outcome: "deny",
     status: "403",
     ruleId: "",
+    version: "custom/1",
     rows: [blankRow()],
   };
+  if (!base.version) base.version = "custom/1";
   state.builder = {
     ...base,
     rows: base.rows.map((row) => ({ ...row })),
@@ -550,6 +563,7 @@ function linkAt(el) {
 }
 
 function assignBind(link, key, el) {
+  const before = JSON.stringify(state.editor.links);
   const value = el.type === "checkbox" ? el.checked : el.value;
   if (!link.actions) link.actions = emptyActions();
   const actions = link.actions;
@@ -593,8 +607,10 @@ function assignBind(link, key, el) {
       break;
     default: break;
   }
-  state.editor.structuredDirty = true;
-  state.editor.error = "";
+  if (JSON.stringify(state.editor.links) !== before) {
+    state.editor.structuredDirty = true;
+    state.editor.error = "";
+  }
 }
 
 function setOutcome(actions, id) {
@@ -687,18 +703,58 @@ function incidentStarted() {
   );
 }
 
-function saveBuilder() {
+function syncEditorFields() {
+  const ed = state.editor;
+  if (!ed || ed.mode === "exceptions" || !ed.links) return;
+  document.querySelectorAll("#main [data-bind]").forEach((el) => {
+    if (!el.dataset.bind) return;
+    assignBind(linkAt(el), el.dataset.bind, el);
+  });
+}
+
+function syncBuilderFields() {
   const form = state.builder;
+  if (!form) return;
+  document.querySelectorAll("#main [data-build]").forEach((el) => {
+    const key = el.dataset.build;
+    if (!key) return;
+    if (key === "message" || key === "status" || key === "version") form[key] = el.value;
+    else if (key === "name") {
+      const row = form.rows[Number(el.dataset.index)];
+      if (!row) return;
+      const slots = nameSlots(row);
+      slots[Number(el.dataset.slot || 0)] = el.value;
+      row.name = fieldNames(row)[0] || "";
+    } else if (el.dataset.index != null) {
+      const row = form.rows[Number(el.dataset.index)];
+      if (row) row[key] = el.value;
+    }
+  });
+}
+
+function applyRule(doc, piece, text, links) {
+  piece.text = text;
+  piece.generated = text;
+  piece.links = links;
+  piece.dirty = true;
+  doc.dirty = true;
+}
+
+function saveBuilder({ stay = false } = {}) {
+  const form = state.builder;
+  if (!form) return true;
+  syncBuilderFields();
   form.error = "";
-  if (!form.isNew && builderSnapshot(form) === form.baseline) {
-    showSource(form.docId);
-    return;
+  const creating = Boolean(form.isNew || !form.uid);
+  if (!creating && builderSnapshot(form) === form.baseline) {
+    if (!stay) showSource(form.docId);
+    return true;
   }
   const built = linksFromBuilder(form, form.ruleId || suggestId(state.ws.docs));
   if (!built.ok) {
     form.error = built.error;
     refreshBuilder();
-    return;
+    return false;
   }
   let doc = form.docId ? findDoc(state.ws, form.docId) : null;
   let created = false;
@@ -709,32 +765,38 @@ function saveBuilder() {
     doc = blankSource(state.ws, "custom-rules");
     created = true;
   }
-  if (form.isNew || !form.uid) {
+  if (creating) {
+    const uid = nextUid(state.ws);
     insertPiece(doc, {
       type: "rule",
       text: built.text,
       generated: built.text,
       dirty: true,
       links: built.links,
-      uid: nextUid(state.ws),
+      uid,
     });
+    form.uid = uid;
+    form.isNew = false;
+    form.docId = doc.id;
   } else {
-    const piece = findPiece(doc, form.uid);
-    piece.dirty = true;
-    piece.generated = built.text;
-    piece.links = built.links;
-    doc.dirty = true;
+    applyRule(doc, findPiece(doc, form.uid), built.text, built.links);
   }
+  form.ruleId = built.links[0]?.actions?.id || form.ruleId;
+  form.version = built.links[0]?.actions?.ver || form.version || "custom/1";
+  form.baseline = builderSnapshot(form);
   if (created || !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
     placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
   }
-  state.builder = null;
-  toast(form.isNew ? "Created the rule. Export the YAML to apply it." : "Saved the rule. Export the YAML to apply it.");
   persist();
+  if (stay) return true;
+  state.builder = null;
+  toast(creating ? "Created the rule. Export the YAML to apply it." : "Saved the rule. Export the YAML to apply it.");
   showSource(doc.id);
+  return true;
 }
 
 function openAdvancedFromBuilder() {
+  syncBuilderFields();
   const form = state.builder;
   const rows = form.rows.filter(rowComplete);
   const built = rows.length ? linksFromBuilder({ ...form, rows }, form.ruleId || suggestId(state.ws.docs)) : { ok: false };
@@ -786,15 +848,17 @@ function leaveEditor() {
   return true;
 }
 
-function saveEditor() {
+function saveEditor({ stay = false } = {}) {
   const ed = state.editor;
+  if (!ed) return true;
+  syncEditorFields();
   captureSeclang();
   captureException();
   if (ed.mode === "exceptions") {
     saveExceptions();
-    return;
+    return true;
   }
-  const doc = findDoc(state.ws, ed.docId);
+  let doc = ed.docId ? findDoc(state.ws, ed.docId) : null;
   let text = "";
   let links = ed.links;
   if (ed.seclang && ed.seclangDirty) {
@@ -808,7 +872,7 @@ function saveEditor() {
         err.hidden = false;
         err.textContent = ed.error;
       }
-      return;
+      return false;
     }
     if (!ed.isNew && parsed.length > 1) {
       const piece = findPiece(doc, ed.uid);
@@ -823,45 +887,108 @@ function saveEditor() {
       }));
       doc.pieces.splice(index, 1, ...created);
       doc.dirty = true;
-      toast("Saved the SecLang into this source.");
       persist();
-      showSource(doc.id);
-      return;
+      if (!stay) {
+        toast("Saved the SecLang into this source.");
+        showSource(doc.id);
+      }
+      return true;
     }
     links = parsed[0].links;
     text = parsed.length === 1 ? text : parsed[0].text;
   } else {
     if (!ed.isNew && JSON.stringify(ed.links) === ed.baseline) {
-      showSource(doc.id);
-      return;
+      if (!stay && doc) showSource(doc.id);
+      return true;
     }
     const first = ed.links[0];
     if ((first.kind === "rule" || first.kind === "action") && !first.actions?.id) {
       ed.error = "Give this rule a numeric id. The engine requires one.";
       refreshEditor();
-      return;
+      return false;
     }
     text = serializeLinks(ed.links);
     const parsed = splitRules(`${text}\n`).filter((piece) => piece.type === "rule");
     if (parsed.length !== 1 || parsed[0].links.some((link) => link.kind === "unknown")) {
       ed.error = parsed[0]?.links.find((link) => link.error)?.error || "The generated rule did not parse.";
       refreshEditor();
-      return;
+      return false;
     }
     links = parsed[0].links;
+    text = parsed[0].text || text;
+  }
+  const creating = Boolean(ed.isNew);
+  if (!doc) {
+    ensureWorkspace();
+    doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules") || blankSource(state.ws, "custom-rules");
+    ed.docId = doc.id;
+  }
+  if (creating && !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
+    placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
   }
   if (ed.isNew) {
-    insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links, uid: nextUid(state.ws) });
+    const uid = nextUid(state.ws);
+    insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links, uid });
+    ed.uid = uid;
+    ed.isNew = false;
+    ed.docId = doc.id;
   } else {
-    const piece = findPiece(doc, ed.uid);
-    piece.dirty = true;
-    piece.generated = text;
-    piece.links = links;
-    doc.dirty = true;
+    applyRule(doc, findPiece(doc, ed.uid), text, links);
   }
-  toast("Saved in this workspace. Export the YAML to apply it.");
+  ed.links = links;
+  ed.originalText = text;
+  ed.baseline = JSON.stringify(links);
+  ed.structuredDirty = false;
+  ed.seclangDirty = false;
+  ed.seclangText = text;
+  ed.error = "";
   persist();
-  showSource(doc.id);
+  if (!stay) {
+    toast("Saved in this workspace. Export the YAML to apply it.");
+    showSource(doc.id);
+  }
+  return true;
+}
+
+function commitEditing() {
+  if (state.view.name === "editor" && state.editor) return saveEditor({ stay: true });
+  if (state.view.name === "builder" && state.builder) return saveBuilder({ stay: true });
+  return true;
+}
+
+function syncReplayFields() {
+  document.querySelectorAll("#main [data-replay]").forEach((el) => {
+    const key = el.dataset.replay;
+    if (!key) return;
+    if (key === "header-name" || key === "header-value") {
+      const row = state.replay.headers[Number(el.dataset.index)];
+      if (row) row[key === "header-name" ? "name" : "value"] = el.value;
+    } else state.replay[key] = el.value;
+  });
+}
+
+function runReplay() {
+  syncReplayFields();
+  let text = "";
+  if (state.view.name === "editor" && state.editor && state.editor.mode !== "exceptions") {
+    syncEditorFields();
+    captureSeclang();
+    text = previewText(state.editor);
+  } else if (state.view.name === "builder" && state.builder) {
+    syncBuilderFields();
+    const built = linksFromBuilder(state.builder, state.builder.ruleId || suggestId(state.ws?.docs || []));
+    if (!built.ok) {
+      state.replay.result = { tone: "error", title: "Did not compile", detail: built.error };
+      render();
+      return;
+    }
+    text = built.text;
+  } else return;
+  const compiled = compileSecLang(text);
+  state.replay.result = compiled.ok
+    ? replaySummary(compiled, replayRequest(compiled.links, state.replay))
+    : { tone: "error", title: "Did not compile", detail: compiled.error };
+  render();
 }
 
 function saveExceptions() {
@@ -981,15 +1108,18 @@ function onClick(event) {
   if (action === "export") {
     if (!state.ws) return;
     captureData();
+    if (!commitEditing()) return;
     download(state.fileName || "rules.yaml", serializeWorkspace(state.ws));
     return;
   }
   if (action === "export-doc") {
+    if (!commitEditing()) return;
     const doc = findDoc(state.ws, el.dataset.id);
     download(`${doc.name}.yaml`, emitDoc(doc).endsWith("\n") ? emitDoc(doc) : `${emitDoc(doc)}\n`);
     return;
   }
   if (action === "download-rule") {
+    if ((state.editor?.uid === el.dataset.id || state.builder?.uid === el.dataset.id) && !commitEditing()) return;
     const doc = findDoc(state.ws, el.dataset.doc) || docForUid(el.dataset.id);
     const piece = findPiece(doc, el.dataset.id);
     if (!doc || !piece) return;
@@ -999,35 +1129,28 @@ function onClick(event) {
     return;
   }
   if (action === "download-editor") {
-    captureSeclang();
     const ed = state.editor;
     const link = ed?.links?.[0];
     if (!ed || (link?.kind !== "rule" && link?.kind !== "action")) {
       toast("Only a rule or an action can be downloaded on its own.");
       return;
     }
-    const text = ed.seclang && ed.seclangDirty
-      ? ed.seclangText.trim()
-      : !ed.structuredDirty && ed.originalText
-        ? ed.originalText.trim()
-        : serializeLinks(ed.links).trim();
+    if (!commitEditing()) return;
     const doc = findDoc(state.ws, ed.docId);
-    const alone = doc && !ed.isNew && doc.pieces.filter((item) => item.type === "rule").length === 1;
-    downloadNamedRule(alone ? doc.name : `rule-${link.actions?.id || "custom"}`, text, doc?.apiVersion);
+    const piece = findPiece(doc, ed.uid);
+    const text = piece ? ruleText(piece) : previewText(ed).trim();
+    const alone = doc && doc.pieces.filter((item) => item.type === "rule").length === 1;
+    downloadNamedRule(alone ? doc.name : `rule-${link.actions?.id || ed.links[0]?.actions?.id || "custom"}`, text, doc?.apiVersion);
     return;
   }
   if (action === "download-builder") {
     const form = state.builder;
-    const id = form.ruleId || suggestId(state.ws.docs);
-    const built = linksFromBuilder(form, id);
-    if (!built.ok) {
-      form.error = built.error;
-      refreshBuilder();
-      return;
-    }
+    if (!form || !commitEditing()) return;
     const doc = form.docId ? findDoc(state.ws, form.docId) : null;
-    const alone = doc && !form.isNew && doc.pieces.filter((item) => item.type === "rule").length === 1;
-    downloadNamedRule(alone ? doc.name : `rule-${id}`, built.text.trim(), doc?.apiVersion);
+    const piece = doc ? findPiece(doc, form.uid) : null;
+    const id = form.ruleId || piece?.links?.[0]?.actions?.id || "custom";
+    const alone = doc && doc.pieces.filter((item) => item.type === "rule").length === 1;
+    downloadNamedRule(alone ? doc.name : `rule-${id}`, piece ? ruleText(piece) : "", doc?.apiVersion);
     return;
   }
   if (action === "download-incident") {
@@ -1224,6 +1347,23 @@ function onClick(event) {
   }
   if (action === "builder-advanced") {
     openAdvancedFromBuilder();
+    return;
+  }
+  if (action === "replay-add-header") {
+    state.replay.headers.push({ name: "", value: "" });
+    state.replay.result = null;
+    render();
+    return;
+  }
+  if (action === "replay-remove-header") {
+    state.replay.headers.splice(Number(el.dataset.index), 1);
+    if (!state.replay.headers.length) state.replay.headers.push({ name: "", value: "" });
+    state.replay.result = null;
+    render();
+    return;
+  }
+  if (action === "replay-run") {
+    runReplay();
     return;
   }
   if (action === "theme") {
@@ -1486,9 +1626,20 @@ function onInput(event) {
     refreshIncident();
     return;
   }
+  if (el.dataset.replay && state.replay) {
+    const key = el.dataset.replay;
+    if (key === "header-name" || key === "header-value") {
+      const row = state.replay.headers[Number(el.dataset.index)];
+      if (row) row[key === "header-name" ? "name" : "value"] = el.value;
+    } else state.replay[key] = el.value;
+    state.replay.result = null;
+    const box = document.getElementById("replay-result");
+    if (box) box.hidden = true;
+    return;
+  }
   if (el.dataset.build && state.builder) {
     const key = el.dataset.build;
-    if (key === "message" || key === "status") state.builder[key] = el.value;
+    if (key === "message" || key === "status" || key === "version") state.builder[key] = el.value;
     else if (key === "name") {
       const row = state.builder.rows[Number(el.dataset.index)];
       const slots = nameSlots(row);
@@ -1536,6 +1687,15 @@ function onChange(event) {
     render();
     return;
   }
+  if (el.dataset.replay && state.replay) {
+    const key = el.dataset.replay;
+    if (key === "header-name" || key === "header-value") {
+      const row = state.replay.headers[Number(el.dataset.index)];
+      if (row) row[key === "header-name" ? "name" : "value"] = el.value;
+    } else state.replay[key] = el.value;
+    state.replay.result = null;
+    return;
+  }
   if ((el.dataset.field === "kind" || el.dataset.field === "compare") && state.incident) {
     const field = state.incident.fields[Number(el.dataset.index)];
     if (field) field[el.dataset.field] = el.value;
@@ -1569,7 +1729,7 @@ function onChange(event) {
 }
 
 function onKeydown(event) {
-  if (event.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+  if (event.key === "/" && !event.target.closest?.("input, textarea, select, [contenteditable='true']")) {
     event.preventDefault();
     document.getElementById("search").focus();
   }
