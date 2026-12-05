@@ -1,4 +1,4 @@
-import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, workspaceDirty } from "./cr.js";
+import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, workspaceDirty } from "./cr.js";
 import { blankRow, builderFromLinks, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
 import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
@@ -136,6 +136,9 @@ function render() {
   captureData();
   state.clusterNamespace = clusterNamespace;
   state.clusterFileOpen = clusterFileOpen();
+  state.clusterLoaded = clusterLoaded;
+  state.clusterWritable = clusterWritable;
+  state.mergeEntries = mergeEntries();
   byId("nav").innerHTML = navHtml(state);
   byId("main").innerHTML = viewHtml(state);
   restoreScroll(scroll);
@@ -144,6 +147,7 @@ function render() {
   exp.textContent = workspaceDirty(state.ws) ? "Export changes" : "Export";
   renderFileSwitcher();
   renderClusterReload();
+  renderApplyButton();
   if (state.view.name === "incident" && !state.query) refreshIncident();
   if (state.view.name === "builder" && !state.query) refreshBuilder();
   if (state.view.name === "editor" && !state.query) refreshEditor();
@@ -229,7 +233,15 @@ function renderFileSwitcher() {
       <button class="pf-v6-c-button pf-m-plain" type="button" role="menuitem" data-action="switch-file" data-file="${file.id}">${label}</button>
       <button class="pf-v6-c-button pf-m-plain" type="button" data-action="close-file" data-file="${file.id}" aria-label="Close ${label}">×</button>
     </div>`;
-  }).join("");
+  }).join("") + (state.files.length > 1 ? `<button class="pf-v6-c-button pf-m-link" type="button" data-action="merge-files">Merge into one rule set</button>` : "");
+}
+
+function mergeEntries() {
+  return state.files.map((file) => ({
+    name: fileLabel(file),
+    yaml: file.id === state.fileId && state.ws ? serializeWorkspace(state.ws) : file.yaml || "",
+    prefer: Boolean(clusterFileId) ? file.id === clusterFileId : file.id === state.fileId,
+  }));
 }
 
 function closeFileMenu() {
@@ -279,6 +291,20 @@ function loadText(text, name) {
   state.files.push(slot);
   activateFile(slot);
   toast(`Opened ${slot.name}.`);
+}
+
+function loadTexts(items) {
+  const files = (items || []).filter((item) => item && item.text != null);
+  if (!files.length) return;
+  clearToast();
+  rememberCurrent();
+  let last = null;
+  for (const item of files) {
+    last = { id: nextFileId(), name: item.name || "workspace.yaml", yaml: item.text, view: { name: "overview" } };
+    state.files.push(last);
+  }
+  activateFile(last);
+  toast(files.length > 1 ? `Opened ${files.length} files. Rule set order can merge them into one rule set.` : `Opened ${last.name}.`);
 }
 
 function switchToFile(id) {
@@ -1695,6 +1721,25 @@ function onClick(event) {
     render();
     return;
   }
+  if (action === "move-file") {
+    rememberCurrent();
+    const index = Number(el.dataset.index);
+    const next = index + Number(el.dataset.dir);
+    if (next < 0 || next >= state.files.length) return;
+    const [file] = state.files.splice(index, 1);
+    state.files.splice(next, 0, file);
+    persist();
+    render();
+    return;
+  }
+  if (action === "merge-files") {
+    mergeOpenFiles();
+    return;
+  }
+  if (action === "apply-namespace") {
+    applyToNamespace();
+    return;
+  }
   if (action === "move") {
     const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
     const index = Number(el.dataset.index);
@@ -1962,20 +2007,22 @@ function onKeydown(event) {
 }
 
 async function onFileInput(event) {
-  const file = event.target.files?.[0];
+  const files = [...(event.target.files || [])];
   event.target.value = "";
-  if (!file) return;
-  if (!canLeaveFile()) return;
-  loadText(await file.text(), file.name);
+  if (!files.length || !canLeaveFile()) return;
+  const items = [];
+  for (const file of files) items.push({ name: file.name, text: await file.text() });
+  loadTexts(items);
 }
 
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", async (event) => {
   event.preventDefault();
-  const file = event.dataTransfer?.files?.[0];
-  if (!file) return;
-  if (!canLeaveFile()) return;
-  loadText(await file.text(), file.name);
+  const files = [...(event.dataTransfer?.files || [])];
+  if (!files.length || !canLeaveFile()) return;
+  const items = [];
+  for (const file of files) items.push({ name: file.name, text: await file.text() });
+  loadTexts(items);
 });
 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -2066,7 +2113,7 @@ function onFocusOut(event) {
   if (id === "builder-tag-input" && commitBuilderTag()) refreshBuilder();
 }
 
-function publishClusterEdits(updatedDocs, deletedDocs) {
+function publishClusterEdits(updatedDocs, deletedDocs, message) {
   if (!editingClusterFile()) return false;
   const deleted = (deletedDocs || []).filter(Boolean);
   const updated = (updatedDocs || []).filter((doc) => doc && !deleted.includes(doc));
@@ -2084,8 +2131,50 @@ function publishClusterEdits(updatedDocs, deletedDocs) {
     updated: changes.filter((item) => !item.deleted).map(({ kind, name, spec }) => ({ kind, name, spec })),
     deleted: changes.filter((item) => item.deleted).map(({ kind, name }) => ({ kind, name })),
   }, window.location.origin);
-  toast(`Saving this change in ${clusterNamespace}.`);
+  toast(message || `Saving this change in ${clusterNamespace}.`);
   return true;
+}
+
+function mergeOpenFiles() {
+  closeFileMenu();
+  if (state.files.length < 2) return;
+  if (!canLeaveFile()) return;
+  rememberCurrent();
+  const entries = mergeEntries();
+  const merged = mergeFileYaml(entries);
+  if (!merged.yaml) {
+    toast("These files have no rules to merge.");
+    return;
+  }
+  const count = state.files.length;
+  if (!confirm(`Merge ${count} open files into rule set ${merged.rulesetName}?\n\nSources stay in each file's rule set order, from the first open file to the last. The separate files are closed.`)) return;
+  const keep = state.files.find((file) => file.id === clusterFileId) || state.files.find((file) => file.id === state.fileId) || state.files[0];
+  keep.yaml = merged.yaml;
+  keep.view = { name: "order" };
+  state.files = [keep];
+  state.fileId = keep.id;
+  if (clusterFileId && clusterFileId !== keep.id) clusterFileId = "";
+  activateFile(keep);
+  const skipped = merged.skipped.length ? ` ${merged.skipped.length} duplicate ${merged.skipped.length === 1 ? "name was" : "names were"} left out.` : "";
+  toast(`Merged ${count} files into rule set ${merged.rulesetName}.${skipped}`);
+}
+
+function applyToNamespace() {
+  if (!clusterWritable || !clusterNamespace || !state.ws) {
+    toast("Select a namespace you can change before applying rules.");
+    return;
+  }
+  if (!commitEditing()) return;
+  rememberCurrent();
+  const docs = state.ws.docs.filter((doc) => doc.kind === "RuleSource" || doc.kind === "RuleData" || doc.kind === "RuleSet");
+  if (!docs.length) {
+    toast("There are no rules to apply.");
+    return;
+  }
+  const previous = clusterFileId;
+  clusterFileId = state.fileId;
+  const wrote = publishClusterEdits(docs, [], `Applying these rules to ${clusterNamespace}.`);
+  if (!wrote) clusterFileId = previous;
 }
 
 function onSaveResult(data) {
@@ -2098,6 +2187,16 @@ function onSaveResult(data) {
   }
   sealWorkspace();
   toast(`Saved the rule change in ${clusterNamespace}.`);
+}
+
+function renderApplyButton() {
+  const button = byId("apply-namespace");
+  if (!button) return;
+  const show = clusterLoaded && clusterWritable && Boolean(clusterNamespace) && Boolean(state.ws?.docs?.length);
+  button.hidden = !show;
+  const label = show ? `Apply to ${clusterNamespace}` : "Apply to namespace";
+  button.textContent = label;
+  button.setAttribute("aria-label", show ? `Apply these rules to namespace ${clusterNamespace}` : "Apply rules to the selected namespace");
 }
 
 function renderClusterReload() {

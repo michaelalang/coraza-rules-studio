@@ -116,6 +116,10 @@ export function savedClusterMatches(items, expected) {
       const wanted = spec.sources.map((item) => item?.name || "");
       return names.join("\0") === wanted.join("\0");
     }
+    if (spec.files) {
+      const foundFiles = found.spec?.files || {};
+      return Object.entries(spec.files).every(([name, text]) => String(foundFiles[name] ?? "").replace(/\s*$/, "") === String(text ?? "").replace(/\s*$/, ""));
+    }
     return false;
   });
 }

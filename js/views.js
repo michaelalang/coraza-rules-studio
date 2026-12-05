@@ -1,6 +1,6 @@
 import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, linksFromBuilder, placeById, valuePlaceholder } from "./builder.js";
 import { CONFIG_TITLES, OPERATORS, OUTCOMES, PHASES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isStudioRule, sourceMeta } from "./catalog.js";
-import { findDoc, findPiece } from "./cr.js";
+import { fileSourceOrder, findDoc, findPiece, mergeFileYaml, parseWorkspace } from "./cr.js";
 import { FIELD_KINDS, VALUE_COMPARES, fieldJoiner, incidentPreview, incidentSentence, patchStyle } from "./incident.js";
 import { serializeLinks, splitVarTokens } from "./seclang.js";
 import {
@@ -827,10 +827,33 @@ function incidentHtml(state) {
   </div>`;
 }
 
+function mergePanel(state) {
+  const entries = state.mergeEntries || [];
+  if (entries.length < 2) return "";
+  const plan = mergeFileYaml(entries);
+  const rows = entries.map((entry, index) => {
+    const names = fileSourceOrder(parseWorkspace(entry.yaml));
+    const listed = names.length ? names.map((name) => `<code>${esc(name)}</code>`).join(", ") : "no sources";
+    return `<div class="pf-v6-c-data-list__item" role="listitem"><div class="pf-v6-c-data-list__item-row"><div class="pf-v6-c-data-list__item-content"><div class="pf-v6-c-data-list__cell"><span class="pf-v6-c-badge pf-m-read">${index + 1}</span></div><div class="pf-v6-c-data-list__cell"><strong>${esc(entry.name)}</strong><div class="pf-v6-c-helper-text">${listed}</div></div></div><div class="pf-v6-c-data-list__item-action">${button("pf-m-link pf-m-inline", `data-action="move-file" data-dir="-1" data-index="${index}"`, "Up")} ${button("pf-m-link pf-m-inline", `data-action="move-file" data-dir="1" data-index="${index}"`, "Down")}</div></div></div>`;
+  }).join("");
+  const result = plan.sources.length ? plan.sources.map((name) => `<code>${esc(name)}</code>`).join(", ") : "no sources";
+  return `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Open files</h2>${hint("Merge keeps each file's rule set order. The first file's sources run first. Move a file up or down to change that.")}<div class="pf-v6-c-data-list" role="list">${rows}</div>${hint(`One rule set <code>${esc(plan.rulesetName)}</code> will run ${result}.`)}${button("pf-m-primary", `data-action="merge-files"`, "Merge into one rule set")}</section>`;
+}
+
+function applyControl(state) {
+  if (!state.clusterWritable || !state.clusterNamespace) {
+    if (state.clusterLoaded && state.clusterNamespace) return hint(`Namespace ${esc(state.clusterNamespace)} is read-only. This rule set cannot be applied.`);
+    return "";
+  }
+  return button("pf-m-primary", `data-action="apply-namespace"`, `Apply to ${esc(state.clusterNamespace)}`);
+}
+
 function orderHtml(state) {
+  const panel = mergePanel(state);
+  const apply = applyControl(state);
   const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
   if (!ruleset) {
-    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources"))}</div>`;
+    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", `${button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources")}${apply}`)}${panel}</div>`;
   }
   const byName = new Map(state.ws.docs.filter((doc) => doc.kind === "RuleSource").map((doc) => [doc.name, doc]));
   const listed = new Set(ruleset.sources.map((item) => item.name));
@@ -848,7 +871,8 @@ function orderHtml(state) {
     return button("pf-m-secondary", `data-action="add-source" data-name="${esc(doc.name)}"`, esc(label));
   }).join("");
   const data = ruleset.data.map((item) => `<code>${esc(item.name)}</code>`).join(", ");
-  return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.")}
+  return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.", apply)}
+    ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>
     ${extras ? `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Not in the rule set</h2>${hint("These sources are in the file but the operator will not compile them until they are listed.")}<div class="pf-v6-l-flex pf-m-space-items-sm">${extras}</div></section>` : ""}
     ${data ? hint(`Phrase lists: ${data}`) : ""}</div>`;
