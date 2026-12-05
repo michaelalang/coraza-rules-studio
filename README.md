@@ -52,6 +52,17 @@ An empty source is removed from the workspace and from every RuleSet. Unsaved ed
 - Light/dark control is the sun/moon switch at the top-right of the masthead.
 - Open files persist and can be switched.
 
+## Screenshots
+
+### Overview page
+![Overview of loaded rules](pictures/overview.png)
+
+### Details/Editor page
+![Details/Editor of rules](pictures/details.png)
+
+### Rulesets page
+![Rulesets ordering and listing page](pictures/rulesets.png)
+
 ## Tests
 
 17 parser tests and 5 builder tests, last run green, including:
