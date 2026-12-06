@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accessSummary, clusterContextAction, describeHostContext, readinessMap, resourceReadiness, savedClusterMatches, yamlFromClusterItems } from "../js/cluster.js";
-import { mergeFileYaml, parseWorkspace } from "../js/cr.js";
+import { accessSummary, clusterContextAction, describeHostContext, engineActionText, engineBindings, readinessMap, resourceReadiness, savedClusterMatches, yamlFromClusterItems } from "../js/cluster.js";
+import { mergeFileYaml, parseWorkspace, placeInRuleSet } from "../js/cr.js";
+import { engineBarHtml, navHtml, viewHtml } from "../js/views.js";
 
 const apiVersion = "waf.k8s.coraza.io/v1alpha1";
 
@@ -196,4 +197,103 @@ spec:
     { name: "first.yaml", yaml: first },
   ]);
   assert.deepEqual(flipped.sources, ["custom-rules", "base-rules"]);
+});
+
+test("engines bind each gateway to its own rule set", () => {
+  const engines = engineBindings([
+    { kind: "Engine", metadata: { name: "shop-waf" }, spec: { ruleSet: { name: "shop" }, target: { type: "Gateway", name: "shop-gw", provider: "Istio" } }, status: { conditions: [{ type: "Ready", status: "True" }] } },
+    { kind: "Engine", metadata: { name: "admin-waf" }, spec: { ruleSet: { name: "admin" }, target: { type: "Gateway", name: "admin-gw" } }, status: { conditions: [{ type: "Ready", status: "False", message: "gateway missing" }, { type: "Degraded", status: "True", message: "gateway missing" }] } },
+    { kind: "RuleSet", metadata: { name: "shop" }, spec: { sources: [{ name: "base-rules" }] } },
+  ]);
+  assert.deepEqual(engines.map((engine) => [engine.name, engine.ruleset, engine.targetType, engine.targetName, engine.ready]), [
+    ["admin-waf", "admin", "Gateway", "admin-gw", undefined],
+    ["shop-waf", "shop", "Gateway", "shop-gw", undefined],
+  ]);
+  assert.equal(engines[0].readiness.ready, false);
+  assert.equal(engines[0].readiness.message, "gateway missing");
+  assert.equal(engines[1].readiness.ready, true);
+  assert.equal(engineActionText(engines[1], "shop"), "Apply shop to Gateway shop-gw");
+  assert.equal(engineActionText(null, "shop"), "Apply to shop");
+  assert.equal(engineBindings([]).length, 0);
+});
+
+test("rule order follows the selected engine and leaves the other rule set alone", () => {
+  const ws = parseWorkspace(`apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: base-rules
+spec:
+  rules: |
+    SecRule ARGS "@rx a" "id:1,phase:1,deny,t:none"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: extra
+spec:
+  rules: |
+    SecRule ARGS "@rx b" "id:2,phase:1,deny,t:none"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: shop
+spec:
+  sources:
+    - name: base-rules
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: admin
+spec:
+  sources:
+    - name: base-rules
+`);
+  const placed = placeInRuleSet(ws, "extra", { ruleset: "admin" });
+  assert.equal(placed.name, "admin");
+  assert.deepEqual(placed.sources.map((item) => item.name), ["base-rules", "extra"]);
+  assert.deepEqual(ws.docs.find((doc) => doc.name === "shop").sources.map((item) => item.name), ["base-rules"]);
+  assert.equal(placeInRuleSet(ws, "extra", { ruleset: "missing" }), null);
+
+  const shop = { name: "shop-waf", ruleset: "shop", targetType: "Gateway", targetName: "shop-gw", readiness: { ready: true, message: "" } };
+  const admin = { name: "admin-waf", ruleset: "admin", targetType: "Gateway", targetName: "admin-gw", readiness: { ready: false, message: "gateway missing" } };
+  const state = {
+    ws,
+    view: { name: "order" },
+    query: "",
+    clusterNamespace: "payments",
+    clusterWritable: true,
+    clusterEngines: [admin, shop],
+    clusterEngine: shop,
+    clusterReadiness: { "RuleSet/admin": { ready: false, message: "admin compile failed" } },
+  };
+  const bar = engineBarHtml(state);
+  assert.match(bar, /Working on shop-waf/);
+  assert.match(bar, /pf-m-primary studio-engine is-current" type="button" data-action="select-engine" data-engine="shop-waf"/);
+  assert.match(bar, /aria-pressed="true"/);
+  assert.match(bar, /Gateway shop-gw/);
+  assert.match(bar, /Rule set shop/);
+  assert.match(bar, /pf-m-secondary studio-engine" type="button" data-action="select-engine" data-engine="admin-waf"/);
+  assert.match(bar, /Gateway admin-gw/);
+  assert.match(bar, /Rule set admin/);
+  assert.match(bar, /gateway missing/);
+  assert.match(bar, /admin compile failed/);
+  const nav = navHtml(state);
+  assert.equal(nav.includes("Working on"), false);
+  assert.match(nav, /Rule set shop/);
+  const page = viewHtml(state);
+  assert.match(page, /shop-waf · Gateway shop-gw/);
+  assert.match(page, /Engine shop-waf runs rule set shop on Gateway shop-gw/);
+  assert.match(page, /Apply shop to Gateway shop-gw/);
+  assert.equal(page.includes(">extra<"), false);
+  assert.match(page, /admin-waf on Gateway admin-gw/);
+  assert.match(page, /Use this engine/);
+  const adminPage = viewHtml({ ...state, clusterEngine: admin });
+  assert.match(adminPage, /Engine admin-waf runs rule set admin on Gateway admin-gw/);
+  assert.match(adminPage, /Apply admin to Gateway admin-gw/);
+  assert.match(adminPage, />extra</);
+  const quiet = navHtml({ ...state, clusterEngines: [], clusterEngine: null, view: { name: "overview" } });
+  assert.equal(engineBarHtml({ ...state, clusterEngines: [], clusterEngine: null }), "");
+  assert.match(quiet, /Rule set order/);
 });

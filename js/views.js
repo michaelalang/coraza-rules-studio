@@ -1,5 +1,6 @@
 import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, linksFromBuilder, placeById, valuePlaceholder } from "./builder.js";
 import { CONFIG_TITLES, OPERATORS, OUTCOMES, PHASES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isStudioRule, sourceMeta } from "./catalog.js";
+import { engineActionText } from "./cluster.js";
 import { fileSourceOrder, findDoc, findPiece, mergeFileYaml, parseWorkspace } from "./cr.js";
 import { FIELD_KINDS, VALUE_COMPARES, fieldJoiner, incidentPreview, incidentSentence, patchStyle } from "./incident.js";
 import { serializeLinks, splitVarTokens } from "./seclang.js";
@@ -138,10 +139,52 @@ function navButton(current, attrs, title, count, dirty, off = false, tip = "") {
   return `<li class="pf-v6-c-nav__item${off ? " studio-out" : ""}"><button class="pf-v6-c-nav__link${current ? " pf-m-current" : ""}" type="button" ${attrs}${tip ? ` title="${esc(tip)}"` : ""}${current ? ` aria-current="page"` : ""}><span class="pf-v6-c-nav__link-text">${title}${dirty ? `<i class="studio-dirty"></i>` : ""}</span>${mark}${count == null ? "" : `<span class="pf-v6-c-badge pf-m-read">${count}</span>`}</button></li>`;
 }
 
-function ruleSetNames(ws) {
-  const ruleset = ws?.docs.find((doc) => doc.kind === "RuleSet");
+function ruleSetDoc(state) {
+  const docs = state?.ws?.docs || [];
+  const wanted = state?.clusterEngine?.ruleset || "";
+  if (wanted) return docs.find((doc) => doc.kind === "RuleSet" && doc.name === wanted) || null;
+  if (state?.clusterEngines?.length) return null;
+  return docs.find((doc) => doc.kind === "RuleSet") || null;
+}
+
+function ruleSetNames(state) {
+  const ruleset = ruleSetDoc(state);
   if (!ruleset) return null;
-  return new Set(ruleset.sources.map((item) => item.name));
+  return new Set((ruleset.sources || []).map((item) => item.name));
+}
+
+function engineMark(state, engine) {
+  const ruleset = (state.ws?.docs || []).find((doc) => doc.kind === "RuleSet" && doc.name === engine.ruleset);
+  const rulesetMark = ruleset ? resourceWorkability(state, ruleset) : null;
+  const failed = [];
+  if (engine.readiness && !engine.readiness.ready) failed.push(engine.readiness.message || "This engine is not ready.");
+  if (rulesetMark && !rulesetMark.ready) failed.push(rulesetMark.message || "This rule set is not ready.");
+  if (failed.length) return statusIcon({ ready: false, message: failed.join("\n") });
+  if ((engine.readiness && engine.readiness.ready) || (rulesetMark && rulesetMark.ready)) return statusIcon({ ready: true, message: "" });
+  return "";
+}
+
+function enginePlace(engine) {
+  const gateway = engine.targetName ? `${engine.targetType || "Gateway"} ${engine.targetName}` : "No gateway";
+  const ruleset = engine.ruleset || "No rule set";
+  return { gateway, ruleset };
+}
+
+export function engineBarHtml(state) {
+  const engines = state.clusterEngines || [];
+  if (!engines.length) return "";
+  const current = state.clusterEngine?.name || engines[0].name;
+  if (engines.length === 1) {
+    const engine = engines[0];
+    const place = enginePlace(engine);
+    return `<p class="studio-engine-bar__label">Working on</p><p class="studio-engine-bar__current"><strong>${esc(engine.name)}</strong>${engineMark(state, engine)} · ${esc(place.gateway)} · rule set ${esc(place.ruleset)}</p>`;
+  }
+  const choices = engines.map((engine) => {
+    const on = engine.name === current;
+    const place = enginePlace(engine);
+    return `<button class="pf-v6-c-button ${on ? "pf-m-primary" : "pf-m-secondary"} studio-engine${on ? " is-current" : ""}" type="button" data-action="select-engine" data-engine="${esc(engine.name)}" aria-pressed="${on ? "true" : "false"}"><span class="studio-engine__name">${on ? "Working on " : ""}${esc(engine.name)}${engineMark(state, engine)}</span><span class="studio-engine__meta">${esc(place.gateway)}</span><span class="studio-engine__meta">Rule set ${esc(place.ruleset)}</span></button>`;
+  }).join("");
+  return `<p class="studio-engine-bar__label">Working on</p><div class="studio-engine-bar__choices" role="group" aria-label="Choose the engine you are working on">${choices}</div>`;
 }
 
 function runsChip(names, sourceName) {
@@ -184,7 +227,7 @@ function outcomeOf(actions) {
 
 export function navHtml(state) {
   if (!state.ws) return hint("Open a rule file to browse sources.");
-  const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+  const ruleset = ruleSetDoc(state);
   const sources = state.ws.docs.filter((doc) => doc.kind === "RuleSource");
   const byName = new Map(sources.map((doc) => [doc.name, doc]));
   const ordered = [];
@@ -204,7 +247,7 @@ export function navHtml(state) {
     groups.get(chapter).push(doc);
   }
   const onSource = state.view.name === "source" ? state.view.docId : "";
-  const listed = ruleSetNames(state.ws);
+  const listed = ruleSetNames(state);
   let html = `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "overview" && !state.query, `data-nav="overview"`, "Overview")}</ul>`;
   for (const [chapter, docs] of groups) {
     const items = docs.map((doc) => {
@@ -220,7 +263,9 @@ export function navHtml(state) {
     const items = dataDocs.map((doc) => navButton(currentDataId === doc.id, `data-nav="data" data-id="${esc(doc.id)}"`, `${dataDocs.length > 1 ? esc(doc.name) : "Phrase lists"}${statusIconFor(state, doc)}`, doc.files.length, doc.dirty)).join("");
     html += `<section class="pf-v6-c-nav__section" aria-label="Reference data"><h2 class="pf-v6-c-nav__section-title">Reference data</h2><ul class="pf-v6-c-nav__list" role="list">${items}</ul></section>`;
   }
-  html += `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, `Rule set order${failedKindIcon(state, "RuleSet") || statusIconFor(state, state.ws.docs.find((doc) => doc.kind === "RuleSet"))}`)}</ul>`;
+  const orderLabel = state.clusterEngine?.ruleset ? `Rule set ${esc(state.clusterEngine.ruleset)}` : "Rule set order";
+  const orderIcon = state.clusterEngine ? statusIconFor(state, ruleset) : (failedKindIcon(state, "RuleSet") || statusIconFor(state, ruleset));
+  html += `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, `${orderLabel}${orderIcon}`)}</ul>`;
   return html;
 }
 
@@ -249,7 +294,11 @@ export function viewHtml(state) {
 
 function welcomeHtml(state = {}) {
   const namespace = state.clusterNamespace && !state.clusterFileOpen ? state.clusterNamespace : "";
-  const reload = namespace ? button("pf-m-primary", `data-action="reload-cluster"`, `Load rules from ${esc(namespace)}`) : "";
+  const engine = state.clusterEngine;
+  const loadLabel = engine
+    ? `Load ${engine.ruleset || "rules"} for ${engine.targetName || engine.name}`
+    : `Load rules from ${namespace}`;
+  const reload = namespace ? button("pf-m-primary", `data-action="reload-cluster"`, esc(loadLabel)) : "";
   const cards = [
     ["Everyday changes", "Match a header, cookie, or parameter to a value and block it. You fill in the name and the value."],
     ["A zero-day", "Paste the payload from a CVE, choose where it appears, and get a virtual patch that runs before the rest of the rule set."],
@@ -270,7 +319,8 @@ function overviewHtml(state) {
   const threshold = insights.settings.inbound_anomaly_score_threshold;
   const critical = insights.settings.critical_anomaly_score;
   const level = insights.settings.blocking_paranoia_level;
-  const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+  const ruleset = ruleSetDoc(state);
+  const engine = state.clusterEngine;
   let lede;
   let steps = "";
   if (threshold) {
@@ -319,7 +369,7 @@ function overviewHtml(state) {
     : "";
   const callout = (title, body, action) => `<article class="pf-v6-c-card"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">${title}</h2></div><div class="pf-v6-c-card__body studio-stack"><p>${body}</p>${action}</div></article>`;
   return `<div class="studio-page">
-    ${pageHead(esc(ruleset ? ruleset.name : "Workspace"), "What these rules do", lede)}
+    ${pageHead(engine ? `${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || engine.name)} · ${esc(engine.ruleset || "no rule set")}` : esc(ruleset ? ruleset.name : "Workspace"), "What these rules do", engine && !ruleset ? `Engine ${esc(engine.name)} points at rule set ${esc(engine.ruleset || "unknown")}, which is not in this namespace. ${lede}` : lede)}
     <div class="pf-v6-l-grid pf-m-gutter pf-m-all-6-col-on-sm pf-m-all-3-col-on-lg">${stat(insights.signals, "protection rules")}${stat(insights.sources, "rule sources")}${stat(insights.exceptions, "exceptions")}${stat(insights.files, "phrase lists")}</div>
     ${steps}
     <div class="pf-v6-l-gallery pf-m-gutter">${callout("Block a header, cookie, or parameter", "Pick the place, type the name, and type the value. Studio writes the rule. A path, a method, or the client address works the same way.", button("pf-m-primary", `data-action="create"`, "Create a rule"))}${callout("Respond to an attack the rule set does not know yet", "Name the header and the value, such as Accept-Encoding equals br. Studio writes a virtual patch, keeps it in its own source, and places it just after engine setup.", button("pf-m-primary", `data-action="incident"`, "Write a virtual patch"))}</div>
@@ -367,10 +417,10 @@ function sourceHtml(state) {
     if (section.title) {
       body += `<div class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">${esc(section.title)}</h2>${section.note ? hint(esc(section.note)) : ""}</div>`;
     }
-    body += `<div class="studio-rules">${renderRuleItems(doc, section.items, ruleSetNames(state.ws), targets, state)}</div>`;
+    body += `<div class="studio-rules">${renderRuleItems(doc, section.items, ruleSetNames(state), targets, state)}</div>`;
   }
   const filterBar = `<div class="pf-v6-c-toggle-group">${filters.filter((item) => item[2] > 0 || item[0] === "all").map(([id, label, n]) => `<div class="pf-v6-c-toggle-group__item"><button class="pf-v6-c-toggle-group__button${filter === id ? " pf-m-selected" : ""}" type="button" data-action="filter" data-id="${esc(doc.id)}" data-filter="${id}"><span class="pf-v6-c-toggle-group__text">${esc(label)} ${n}</span></button></div>`).join("")}</div>`;
-  const listed = ruleSetNames(state.ws);
+  const listed = ruleSetNames(state);
   const count = ruleCount(doc);
   const bundled = count > 1;
   const membershipTitle = !listed
@@ -488,7 +538,7 @@ function bundleHtml(doc, pieces, names, targets = [], state = null) {
 
 function ownedHtml(state) {
   const items = ownedRules(state.ws);
-  const names = ruleSetNames(state.ws);
+  const names = ruleSetNames(state);
   let body = hint("None yet. A custom rule or a virtual patch shows up here, with Delete on the card.");
   if (items.length) {
     const groups = [];
@@ -580,7 +630,7 @@ function searchHtml(state) {
     if (hits.length >= 40) break;
   }
   if (!hits.length) return `<div class="studio-page">${pageHead("", `No rules match “${esc(state.query.trim())}”`, "Try a rule id, a phrase from the message, or a family such as sqli.")}</div>`;
-  const names = ruleSetNames(state.ws);
+  const names = ruleSetNames(state);
   const groups = [];
   const seen = new Map();
   for (const hit of hits) {
@@ -877,13 +927,20 @@ function applyControl(state) {
     if (state.clusterLoaded && state.clusterNamespace) return hint(`Namespace ${esc(state.clusterNamespace)} is read-only. This rule set cannot be applied.`);
     return "";
   }
-  return button("pf-m-primary", `data-action="apply-namespace"`, `Apply to ${esc(state.clusterNamespace)}`);
+  const label = engineActionText(state.clusterEngine, state.clusterNamespace);
+  const engine = state.clusterEngine;
+  const detail = engine ? `Apply rule set ${engine.ruleset || "rules"} for engine ${engine.name}${engine.targetName ? ` on ${engine.targetType || "Gateway"} ${engine.targetName}` : ""}.` : `Apply these rules to namespace ${state.clusterNamespace}.`;
+  return button("pf-m-primary", `data-action="apply-namespace" aria-label="${esc(detail)}"`, esc(label));
 }
 
 function orderHtml(state) {
   const panel = mergePanel(state);
   const apply = applyControl(state);
-  const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+  const ruleset = ruleSetDoc(state);
+  const engine = state.clusterEngine;
+  if (engine && !ruleset) {
+    return `<div class="studio-page">${pageHead(`${esc(engine.name)}`, "Rule set is missing", `Engine ${esc(engine.name)} protects ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "an unnamed target")} with rule set ${esc(engine.ruleset || "unknown")}. That rule set is not in this namespace.`)}${panel}</div>`;
+  }
   if (!ruleset) {
     return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", `${button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources")}${apply}`)}${panel}</div>`;
   }
@@ -903,7 +960,13 @@ function orderHtml(state) {
     return button("pf-m-secondary", `data-action="add-source" data-name="${esc(doc.name)}"`, esc(label));
   }).join("");
   const data = ruleset.data.map((item) => `<code>${esc(item.name)}</code>`).join(", ");
-  return `<div class="studio-page">${pageHead(`${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.", apply)}
+  const lede = engine
+    ? `Engine ${esc(engine.name)} runs rule set ${esc(ruleset.name)} on ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "its target")}. Sources run from top to bottom. Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points.`
+    : "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.";
+  const head = engine
+    ? pageHead(`${esc(engine.name)} · ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "target")}`, `${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, lede, apply)
+    : pageHead(`${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, "Rules run from top to bottom", lede, apply);
+  return `<div class="studio-page">${head}
     ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>
     ${extras ? `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Not in the rule set</h2>${hint("These sources are in the file but the operator will not compile them until they are listed.")}<div class="pf-v6-l-flex pf-m-space-items-sm">${extras}</div></section>` : ""}
@@ -914,7 +977,13 @@ function orderHtml(state) {
 function otherRulesets(state, current) {
   const others = (state.ws?.docs || []).filter((doc) => doc.kind === "RuleSet" && doc !== current);
   if (!others.length) return "";
-  const rows = others.map((doc) => `<li>${esc(doc.name)}${statusIconFor(state, doc)}</li>`).join("");
+  const bound = new Map((state.clusterEngines || []).filter((engine) => engine.ruleset).map((engine) => [engine.ruleset, engine]));
+  const rows = others.map((doc) => {
+    const engine = bound.get(doc.name);
+    const where = engine ? ` · ${engine.name} on ${engine.targetType || "Gateway"} ${engine.targetName || ""}` : "";
+    const open = engine ? ` ${button("pf-m-link pf-m-inline", `data-action="select-engine" data-engine="${esc(engine.name)}"`, "Use this engine")}` : "";
+    return `<li>${esc(doc.name)}${statusIconFor(state, doc)}${esc(where)}${open}</li>`;
+  }).join("");
   return `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Other rule sets</h2><ul class="pf-v6-c-list">${rows}</ul></section>`;
 }
 

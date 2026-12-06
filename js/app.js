@@ -5,8 +5,8 @@ import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
 import { cloneLinks, emptyActions, rulesTextFromPieces, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
 import { isStudioRule, sourceMeta } from "./catalog.js";
-import { HOST_SOURCE, clusterContextAction, describeHostContext, hostMessageOk, readinessMap, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
-import { navHtml, viewHtml } from "./views.js";
+import { HOST_SOURCE, clusterContextAction, describeHostContext, engineActionText, engineBindings, hostMessageOk, readinessMap, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
+import { engineBarHtml, navHtml, viewHtml } from "./views.js";
 
 // Standalone uses the document. The OpenShift page mounts the studio in a
 // shadow root because the console refuses to frame plugin HTML.
@@ -139,9 +139,12 @@ function render() {
   state.clusterFileOpen = clusterFileOpen();
   state.clusterLoaded = clusterLoaded;
   state.clusterWritable = clusterWritable;
+  state.clusterEngines = clusterEngines;
+  state.clusterEngine = selectedEngine();
   state.mergeEntries = mergeEntries();
   byId("nav").innerHTML = navHtml(state);
   byId("main").innerHTML = viewHtml(state);
+  renderEngineBar();
   restoreScroll(scroll);
   const exp = byId("export-btn");
   exp.classList.toggle("is-dirty", workspaceDirty(state.ws));
@@ -387,8 +390,8 @@ function deleteOwned(doc, piece) {
   const stillThere = state.ws.docs.some((item) => item.id === doc.id);
   if (!stillThere) state.view = { name: "overview" };
   else if (state.view.name === "builder" || state.view.name === "editor") state.view = { name: "source", docId: doc.id };
-  const ruleset = state.ws.docs.find((item) => item.kind === "RuleSet" && item.dirty);
-  if (!publishClusterEdits(stillThere ? [doc, ruleset] : [ruleset], stillThere ? [] : [doc])) {
+  const rulesets = state.ws.docs.filter((item) => item.kind === "RuleSet" && item.dirty);
+  if (!publishClusterEdits(stillThere ? [doc, ...rulesets] : rulesets, stillThere ? [] : [doc])) {
     toast(`Deleted the ${label}. Export to apply the change.`);
   }
   render();
@@ -827,7 +830,7 @@ function ruleText(piece) {
 
 function downloadNamedRule(name, rules, apiVersion) {
   const safe = slugify(name);
-  const ruleset = state.ws?.docs.find((doc) => doc.kind === "RuleSet") || null;
+  const ruleset = selectedRuleSet();
   const yaml = injectYaml({ name: safe, rules, apiVersion, ruleset });
   download(`${safe}.yaml`, yaml);
 }
@@ -940,9 +943,7 @@ function saveBuilder({ stay = false } = {}) {
   form.version = built.links[0]?.actions?.ver || form.version || "custom/1";
   form.tags = [...(built.links[0]?.actions?.tags || form.tags || [])];
   form.baseline = builderSnapshot(form);
-  if (created || !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
-    placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
-  }
+  if (created || !activeRuleSetLists(doc.name)) placeInActiveRuleSet(doc.name);
   persist();
   if (stay) return true;
   const wrote = publishSaved(doc);
@@ -1083,9 +1084,7 @@ function saveEditor({ stay = false } = {}) {
     doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules") || blankSource(state.ws, "custom-rules");
     ed.docId = doc.id;
   }
-  if (creating && !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
-    placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
-  }
+  if (creating && !activeRuleSetLists(doc.name)) placeInActiveRuleSet(doc.name);
   if (ed.isNew) {
     const uid = nextUid(state.ws);
     insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links, uid });
@@ -1206,7 +1205,7 @@ function saveIncident() {
     return;
   }
   insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links: parsed.links, uid: nextUid(state.ws) });
-  placeInRuleSet(state.ws, built.sourceName, { after: "base-rules" });
+  placeInActiveRuleSet(built.sourceName);
   const wrote = publishSaved(doc);
   if (!wrote) toast(`Added ${form.identifier.trim()} just after engine setup. Export to apply it.`);
   persist();
@@ -1367,7 +1366,7 @@ function onClick(event) {
     let doc = docId ? findDoc(state.ws, docId) : state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules");
     if (!doc) {
       doc = blankSource(state.ws, "custom-rules");
-      placeInRuleSet(state.ws, "custom-rules");
+      placeInActiveRuleSet("custom-rules");
     }
     const links = recipeLinks(el.dataset.recipe, suggestId(state.ws.docs));
     state.editor = {
@@ -1542,7 +1541,7 @@ function onClick(event) {
     const doc = findDoc(state.ws, el.dataset.doc || state.editor?.docId);
     const piece = movablePiece(doc, el.dataset.id || state.editor?.uid);
     if (!doc || !piece) return;
-    const created = extractPiece(state.ws, doc, piece);
+    const created = extractPiece(state.ws, doc, piece, selectedEngine()?.ruleset || "");
     if (!created) return;
     followPiece(piece, created);
     persist();
@@ -1556,7 +1555,7 @@ function onClick(event) {
     let doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules");
     if (!doc) {
       doc = blankSource(state.ws, "custom-rules");
-      placeInRuleSet(state.ws, "custom-rules");
+      placeInActiveRuleSet("custom-rules");
     }
     const text = serializeLinks(links);
     const parsed = splitRules(`${text}\n`).find((piece) => piece.type === "rule");
@@ -1741,8 +1740,16 @@ function onClick(event) {
     applyToNamespace();
     return;
   }
+  if (action === "select-engine") {
+    const name = el.dataset.engine || "";
+    if (!clusterEngines.some((item) => item.name === name)) return;
+    clusterEngineName = name;
+    render();
+    return;
+  }
   if (action === "move") {
-    const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+    const ruleset = requireSelectedRuleSet();
+    if (!ruleset) return;
     const index = Number(el.dataset.index);
     const dir = Number(el.dataset.dir);
     const next = index + dir;
@@ -1755,7 +1762,8 @@ function onClick(event) {
     return;
   }
   if (action === "drop-source") {
-    const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+    const ruleset = requireSelectedRuleSet();
+    if (!ruleset) return;
     ruleset.sources.splice(Number(el.dataset.index), 1);
     ruleset.dirty = true;
     persist();
@@ -1764,20 +1772,25 @@ function onClick(event) {
     return;
   }
   if (action === "add-source") {
-    placeInRuleSet(state.ws, el.dataset.name, { after: "base-rules" });
+    if (!placeInActiveRuleSet(el.dataset.name)) return;
     persist();
     render();
     return;
   }
   if (action === "toggle-source") {
-    const ruleset = ensureRuleSet(state.ws);
+    let ruleset = selectedRuleSet();
+    if (!ruleset && !selectedEngine()) ruleset = ensureRuleSet(state.ws);
+    if (!ruleset) {
+      requireSelectedRuleSet();
+      return;
+    }
     const index = ruleset.sources.findIndex((item) => item.name === el.dataset.name);
     if (index >= 0) {
       ruleset.sources.splice(index, 1);
       ruleset.dirty = true;
       publishClusterEdits([ruleset], []);
-    } else {
-      placeInRuleSet(state.ws, el.dataset.name, { after: "base-rules" });
+    } else if (!placeInActiveRuleSet(el.dataset.name)) {
+      return;
     }
     persist();
     render();
@@ -2035,6 +2048,8 @@ let clusterNamespace = "";
 let clusterFileId = "";
 let clusterLoaded = false;
 let clusterWritable = false;
+let clusterEngines = [];
+let clusterEngineName = "";
 let awaitingSave = false;
 let expectedSave = null;
 let activeRoot = null;
@@ -2100,10 +2115,70 @@ function sealWorkspace() {
   state.ws.original = state.ws.docs.map((doc) => doc.originalText || "").join("---\n");
 }
 
+function selectedEngine() {
+  return clusterEngines.find((item) => item.name === clusterEngineName) || clusterEngines[0] || null;
+}
+
+function selectedRuleSet() {
+  const engine = selectedEngine();
+  if (engine?.ruleset) return state.ws?.docs.find((doc) => doc.kind === "RuleSet" && doc.name === engine.ruleset) || null;
+  if (clusterEngines.length) return null;
+  return state.ws?.docs.find((doc) => doc.kind === "RuleSet") || null;
+}
+
+function missingEngineRuleSet() {
+  const engine = selectedEngine();
+  if (!engine) return "";
+  if (!engine.ruleset) return `Engine ${engine.name} does not name a rule set.`;
+  if (!state.ws?.docs.some((doc) => doc.kind === "RuleSet" && doc.name === engine.ruleset)) {
+    return `Engine ${engine.name} points at rule set ${engine.ruleset}, which is not in this namespace.`;
+  }
+  return "";
+}
+
+function requireSelectedRuleSet() {
+  const ruleset = selectedRuleSet();
+  if (ruleset) return ruleset;
+  const message = missingEngineRuleSet();
+  if (message) toast(message);
+  return null;
+}
+
+function activeRuleSetLists(name) {
+  const ruleset = selectedRuleSet();
+  if (ruleset) return (ruleset.sources || []).some((source) => source.name === name);
+  if (selectedEngine()) return false;
+  return (state.ws?.docs || []).some((item) => item.kind === "RuleSet" && (item.sources || []).some((source) => source.name === name));
+}
+
+function placeInActiveRuleSet(name) {
+  const engine = selectedEngine();
+  if (engine && !engine.ruleset) {
+    toast(`Engine ${engine.name} does not name a rule set.`);
+    return null;
+  }
+  const placed = placeInRuleSet(state.ws, name, { after: "base-rules", ruleset: engine?.ruleset || "" });
+  if (!placed) {
+    const message = missingEngineRuleSet();
+    if (message) toast(message);
+  }
+  return placed;
+}
+
+function syncEngines(items) {
+  const next = engineBindings(items);
+  const changed = JSON.stringify(next) !== JSON.stringify(clusterEngines);
+  clusterEngines = next;
+  if (!next.some((item) => item.name === clusterEngineName)) clusterEngineName = next[0]?.name || "";
+  return changed;
+}
+
 function publishSaved(doc) {
   if (!doc || !editingClusterFile()) return false;
   const docs = [doc];
-  const ruleset = (state.ws?.docs || []).find((item) => item.kind === "RuleSet" && item.dirty && item !== doc && (item.sources || []).some((source) => source.name === doc.name));
+  const candidates = (state.ws?.docs || []).filter((item) => item.kind === "RuleSet" && item.dirty && item !== doc && (item.sources || []).some((source) => source.name === doc.name));
+  const selected = selectedRuleSet();
+  const ruleset = candidates.find((item) => item === selected) || candidates[0];
   if (ruleset) docs.push(ruleset);
   return publishClusterEdits(docs, []);
 }
@@ -2174,7 +2249,11 @@ function applyToNamespace() {
   }
   const previous = clusterFileId;
   clusterFileId = state.fileId;
-  const wrote = publishClusterEdits(docs, [], `Applying these rules to ${clusterNamespace}.`);
+  const engine = selectedEngine();
+  const applying = engine
+    ? `Applying rule set ${engine.ruleset || "rules"} for engine ${engine.name}${engine.targetName ? ` on ${engine.targetType || "Gateway"} ${engine.targetName}` : ""}.`
+    : `Applying these rules to ${clusterNamespace}.`;
+  const wrote = publishClusterEdits(docs, [], applying);
   if (!wrote) clusterFileId = previous;
 }
 
@@ -2190,14 +2269,26 @@ function onSaveResult(data) {
   toast(`Saved the rule change in ${clusterNamespace}.`);
 }
 
+function renderEngineBar() {
+  const bar = byId("engine-bar");
+  if (!bar) return;
+  const html = engineBarHtml(state);
+  bar.hidden = !html;
+  bar.innerHTML = html;
+}
+
 function renderApplyButton() {
   const button = byId("apply-namespace");
   if (!button) return;
   const show = clusterLoaded && clusterWritable && Boolean(clusterNamespace) && Boolean(state.ws?.docs?.length);
   button.hidden = !show;
-  const label = show ? `Apply to ${clusterNamespace}` : "Apply to namespace";
+  const engine = selectedEngine();
+  const label = show ? engineActionText(engine, clusterNamespace) : "Apply to namespace";
   button.textContent = label;
-  button.setAttribute("aria-label", show ? `Apply these rules to namespace ${clusterNamespace}` : "Apply rules to the selected namespace");
+  const detail = engine
+    ? `Apply rule set ${engine.ruleset || "rules"} for engine ${engine.name}${engine.targetName ? ` on ${engine.targetType || "Gateway"} ${engine.targetName}` : ""}.`
+    : `Apply these rules to namespace ${clusterNamespace}`;
+  button.setAttribute("aria-label", show ? detail : "Apply rules to the selected namespace");
 }
 
 function renderClusterReload() {
@@ -2205,7 +2296,10 @@ function renderClusterReload() {
   if (!button) return;
   const show = clusterLoaded && Boolean(clusterNamespace) && !clusterFileOpen();
   button.hidden = !show;
-  const label = show ? `Load ${clusterNamespace}` : "Load namespace";
+  const engine = selectedEngine();
+  const label = show
+    ? (engine ? `Load ${engine.ruleset || "rules"} for ${engine.targetName || engine.name}` : `Load ${clusterNamespace}`)
+    : "Load namespace";
   button.textContent = label;
   button.setAttribute("aria-label", show ? `Load rules from ${clusterNamespace}` : "Load namespace rules");
 }
@@ -2253,6 +2347,8 @@ function clearClusterWorkspace() {
   state.incident = null;
   state.view = { name: "welcome" };
   state.clusterReadiness = {};
+  clusterEngines = [];
+  clusterEngineName = "";
   render();
 }
 
@@ -2280,6 +2376,8 @@ function onHostMessage(event) {
   }
   const readinessChanged = JSON.stringify(readinessMap(data.items || [])) !== JSON.stringify(state.clusterReadiness || {});
   state.clusterReadiness = readinessMap(data.items || []);
+  const enginesChanged = syncEngines(data.items || []);
+  const viewChanged = readinessChanged || enginesChanged;
   const yaml = yamlFromClusterItems(data.items || [], data.namespace);
   const switching = clusterLoaded && data.namespace !== clusterNamespace;
   const action = switching
@@ -2295,7 +2393,7 @@ function onHostMessage(event) {
   if (action === "ignore") return;
   if (action === "banner" || action === "keep") {
     showAccessBanner(notice);
-    if (readinessChanged && state.ws) render();
+    if (viewChanged && state.ws) render();
     return;
   }
   if (action === "adopt") {
@@ -2305,7 +2403,7 @@ function onHostMessage(event) {
     awaitingSave = false;
     expectedSave = null;
     showAccessBanner(notice);
-    if (readinessChanged && state.ws) render();
+    if (viewChanged && state.ws) render();
     return;
   }
   awaitingSave = false;

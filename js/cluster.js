@@ -168,6 +168,31 @@ export function resourceReadiness(status) {
   };
 }
 
+export function engineBindings(items) {
+  return (items || [])
+    .filter((item) => item?.kind === "Engine" && item.metadata?.name)
+    .map((item) => {
+      const target = item.spec?.target || {};
+      const ruleset = item.spec?.ruleSet?.name || item.spec?.ruleset?.name || "";
+      return {
+        name: item.metadata.name,
+        ruleset,
+        targetType: target.type || "Gateway",
+        targetName: target.name || "",
+        provider: target.provider || "",
+        readiness: resourceReadiness(item.status),
+      };
+    })
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+export function engineActionText(engine, namespace) {
+  if (!engine) return namespace ? `Apply to ${namespace}` : "Apply";
+  const gateway = engine.targetName ? `${engine.targetType || "Gateway"} ${engine.targetName}` : engine.name;
+  const ruleset = engine.ruleset || "rule set";
+  return `Apply ${ruleset} to ${gateway}`;
+}
+
 export function readinessMap(items) {
   const map = {};
   for (const item of items || []) {

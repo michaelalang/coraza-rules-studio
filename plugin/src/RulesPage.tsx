@@ -75,7 +75,7 @@ const RESOURCES = [
   { resource: "rulesets", kind: "RuleSet" },
 ] as const;
 
-const PLURAL: Record<string, string> = { RuleSource: "rulesources", RuleData: "ruledata", RuleSet: "rulesets" };
+const PLURAL: Record<string, string> = { RuleSource: "rulesources", RuleData: "ruledata", RuleSet: "rulesets", Engine: "engines" };
 
 type SaveChange = { kind: string; name: string; spec?: Record<string, unknown> };
 type SaveMessage = { namespace?: string; updated?: SaveChange[]; deleted?: SaveChange[] };
@@ -256,7 +256,14 @@ function useSignedInRules(namespace: string, selected: boolean) {
           }
         }));
         if (!current()) return;
-        const nextItems = lists.flat().filter((item) => (item.metadata?.namespace || "") === namespace);
+        let engines: K8sItem[] = [];
+        try {
+          if (await userCan(namespace, "engines", "list")) engines = await listAsUser(namespace, "engines", "Engine");
+        } catch {
+          engines = [];
+        }
+        if (!current()) return;
+        const nextItems = [...lists.flat(), ...engines].filter((item) => (item.metadata?.namespace || "") === namespace);
         setState((prev) => {
           const readOnly = !canWrite;
           if (prev.loaded && !prev.error && prev.readOnly === readOnly && sameResources(prev.items, nextItems)) return prev;
