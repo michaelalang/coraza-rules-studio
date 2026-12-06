@@ -137,10 +137,78 @@ function sameResources(left: K8sItem[], right: K8sItem[]) {
 }
 
 function statusCode(error: unknown) {
-  if (error && typeof error === "object" && "code" in error && typeof (error as { code?: unknown }).code === "number") {
-    return (error as { code: number }).code;
+  if (!error || typeof error !== "object") return 0;
+  const record = error as { code?: unknown; status?: unknown; response?: { status?: unknown }; json?: { code?: unknown } };
+  for (const value of [record.code, record.status, record.response?.status, record.json?.code]) {
+    if (typeof value === "number") return value;
+    if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
   }
   return 0;
+}
+
+function isConflict(error: unknown) {
+  if (statusCode(error) === 409) return true;
+  return errorText(error).toLowerCase().includes("latest version");
+}
+
+async function readLive(namespace: string, kind: string, name: string) {
+  try {
+    const item = plainItem(await consoleFetchJSON(resourceUrl(namespace, kind, name)));
+    item.kind = item.kind || kind;
+    item.metadata = item.metadata || { name, namespace };
+    return item;
+  } catch (error) {
+    if (statusCode(error) === 404) return null;
+    throw error;
+  }
+}
+
+async function saveResource(namespace: string, item: SaveChange, cached?: K8sItem) {
+  let missing = false;
+  let fallback = cached;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    let live = fallback;
+    if (!missing) {
+      try {
+        const fetched = await readLive(namespace, item.kind, item.name);
+        if (fetched) live = fetched;
+        else missing = true;
+      } catch (error) {
+        if (attempt === 3) throw error;
+      }
+    }
+    const metadata: NonNullable<K8sItem["metadata"]> = { name: item.name, namespace };
+    if (!missing && live?.metadata?.resourceVersion) metadata.resourceVersion = live.metadata.resourceVersion;
+    if (!missing && live?.metadata?.labels) metadata.labels = live.metadata.labels;
+    if (!missing && live?.metadata?.annotations) metadata.annotations = live.metadata.annotations;
+    const body = {
+      apiVersion: `${GROUP}/${VERSION}`,
+      kind: item.kind,
+      metadata,
+      spec: { ...(live?.spec || {}), ...(item.spec || {}) },
+    };
+    try {
+      const saved = plainItem(missing || !live
+        ? await consoleFetchJSON.post(resourceUrl(namespace, item.kind), body)
+        : await consoleFetchJSON.put(resourceUrl(namespace, item.kind, item.name), body));
+      saved.kind = saved.kind || item.kind;
+      saved.metadata = saved.metadata || { name: item.name, namespace };
+      if (!saved.spec) saved.spec = item.spec;
+      return saved;
+    } catch (error) {
+      if (statusCode(error) === 404 && !missing && attempt < 3) {
+        missing = true;
+        fallback = undefined;
+        continue;
+      }
+      if (isConflict(error) && attempt < 3) {
+        missing = false;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error(`Could not save ${item.kind} ${item.name} because the cluster kept changing it.`);
 }
 
 function errorText(error: unknown) {
@@ -189,23 +257,8 @@ function useSignedInRules(namespace: string, selected: boolean) {
     }
     for (const item of message.updated || []) {
       const current = items.find((entry) => entry.kind === item.kind && entry.metadata?.name === item.name);
-      const metadata: NonNullable<K8sItem["metadata"]> = { name: item.name, namespace };
-      if (current?.metadata?.resourceVersion) metadata.resourceVersion = current.metadata.resourceVersion;
-      if (current?.metadata?.labels) metadata.labels = current.metadata.labels;
-      if (current?.metadata?.annotations) metadata.annotations = current.metadata.annotations;
-      const body = {
-        apiVersion: `${GROUP}/${VERSION}`,
-        kind: item.kind,
-        metadata,
-        spec: { ...(current?.spec || {}), ...(item.spec || {}) },
-      };
       try {
-        const saved = plainItem(current
-          ? await consoleFetchJSON.put(resourceUrl(namespace, item.kind, item.name), body)
-          : await consoleFetchJSON.post(resourceUrl(namespace, item.kind), body));
-        saved.kind = saved.kind || item.kind;
-        saved.metadata = saved.metadata || { name: item.name, namespace };
-        if (!saved.spec) saved.spec = item.spec;
+        const saved = await saveResource(namespace, item, current);
         const index = items.findIndex((entry) => entry.kind === saved.kind && entry.metadata?.name === saved.metadata?.name);
         if (index >= 0) items = items.map((entry, itemIndex) => itemIndex === index ? saved : entry);
         else items = [...items, saved];
