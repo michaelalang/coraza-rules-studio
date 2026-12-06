@@ -1,4 +1,5 @@
 import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, workspaceDirty } from "./cr.js";
+import { cloneAppliedRules, setEngineLearning } from "./learning.js";
 import { blankRow, builderFromLinks, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
 import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
@@ -27,7 +28,29 @@ const state = {
     result: null,
   },
   query: "",
+  rulesetName: "",
 };
+
+function selectedRuleSet() {
+  const docs = state.ws?.docs || [];
+  const wanted = state.rulesetName || "";
+  if (wanted) {
+    const match = docs.find((doc) => doc.kind === "RuleSet" && doc.name === wanted);
+    if (match) return match;
+  }
+  return docs.find((doc) => doc.kind === "RuleSet") || null;
+}
+
+function activeRuleSetLists(name) {
+  const ruleset = selectedRuleSet();
+  if (!ruleset) return false;
+  return (ruleset.sources || []).some((source) => source.name === name);
+}
+
+function placeInActiveRuleSet(name) {
+  const ruleset = selectedRuleSet();
+  return placeInRuleSet(state.ws, name, { after: "base-rules", ruleset: ruleset?.name || "" });
+}
 
 const STORE = "rule-studio-v1";
 const THEME_KEY = "rule-studio-theme";
@@ -86,6 +109,7 @@ function render() {
   captureException();
   captureData();
   state.mergeEntries = mergeEntries();
+  state.rulesetName = selectedRuleSet()?.name || "";
   document.getElementById("nav").innerHTML = navHtml(state);
   document.getElementById("main").innerHTML = viewHtml(state);
   const exp = document.getElementById("export-btn");
@@ -141,6 +165,7 @@ function applyFile(slot) {
   state.incident = null;
   state.filters = {};
   state.query = "";
+  state.rulesetName = "";
   const search = document.getElementById("search");
   if (search) search.value = "";
 }
@@ -875,9 +900,7 @@ function saveBuilder({ stay = false } = {}) {
   form.version = built.links[0]?.actions?.ver || form.version || "custom/1";
   form.tags = [...(built.links[0]?.actions?.tags || form.tags || [])];
   form.baseline = builderSnapshot(form);
-  if (created || !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
-    placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
-  }
+  if (created || !activeRuleSetLists(doc.name)) placeInActiveRuleSet(doc.name);
   persist();
   if (stay) return true;
   state.builder = null;
@@ -1017,9 +1040,7 @@ function saveEditor({ stay = false } = {}) {
     doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules") || blankSource(state.ws, "custom-rules");
     ed.docId = doc.id;
   }
-  if (creating && !state.ws.docs.some((item) => item.kind === "RuleSet" && item.sources.some((source) => source.name === doc.name))) {
-    placeInRuleSet(state.ws, doc.name, { after: "base-rules" });
-  }
+  if (creating && !activeRuleSetLists(doc.name)) placeInActiveRuleSet(doc.name);
   if (ed.isNew) {
     const uid = nextUid(state.ws);
     insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links, uid });
@@ -1139,7 +1160,7 @@ function saveIncident() {
     return;
   }
   insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links: parsed.links, uid: nextUid(state.ws) });
-  placeInRuleSet(state.ws, built.sourceName, { after: "base-rules" });
+  placeInActiveRuleSet(built.sourceName);
   toast(`Added ${form.identifier.trim()} just after engine setup. Export to apply it.`);
   persist();
   showSource(doc.id);
@@ -1295,7 +1316,7 @@ function onClick(event) {
     let doc = docId ? findDoc(state.ws, docId) : state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules");
     if (!doc) {
       doc = blankSource(state.ws, "custom-rules");
-      placeInRuleSet(state.ws, "custom-rules");
+      placeInActiveRuleSet("custom-rules");
     }
     const links = recipeLinks(el.dataset.recipe, suggestId(state.ws.docs));
     state.editor = {
@@ -1490,7 +1511,7 @@ function onClick(event) {
     let doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules");
     if (!doc) {
       doc = blankSource(state.ws, "custom-rules");
-      placeInRuleSet(state.ws, "custom-rules");
+      placeInActiveRuleSet("custom-rules");
     }
     const text = serializeLinks(links);
     const parsed = splitRules(`${text}\n`).find((piece) => piece.type === "rule");
@@ -1671,8 +1692,37 @@ function onClick(event) {
     mergeOpenFiles();
     return;
   }
+  if (action === "select-ruleset") {
+    state.rulesetName = el.dataset.name || "";
+    render();
+    return;
+  }
+  if (action === "learn" || action === "set-sharp") {
+    const ruleset = selectedRuleSet();
+    if (!ruleset) return;
+    setEngineLearning(state.ws, ruleset, action === "learn");
+    persist();
+    render();
+    toast(action === "learn"
+      ? "Learning. Matches are logged. Block and drop stay stored in the rules."
+      : "Sharp. Block and drop are enforced again.");
+    return;
+  }
+  if (action === "clone-ruleset") {
+    const ruleset = selectedRuleSet();
+    if (!ruleset) return;
+    const requested = window.prompt("Name for the copied rule set. The copy includes its own rules, so learning mode on one does not change the other.", `${ruleset.name}-copy`);
+    if (!requested || !requested.trim()) return;
+    const copy = cloneAppliedRules(state.ws, ruleset, requested.trim());
+    state.rulesetName = copy.ruleset.name;
+    persist();
+    render();
+    toast(`Cloned ${ruleset.name} as ${copy.ruleset.name}.`);
+    return;
+  }
   if (action === "move") {
-    const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+    const ruleset = selectedRuleSet();
+    if (!ruleset) return;
     const index = Number(el.dataset.index);
     const dir = Number(el.dataset.dir);
     const next = index + dir;
@@ -1685,7 +1735,8 @@ function onClick(event) {
     return;
   }
   if (action === "drop-source") {
-    const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+    const ruleset = selectedRuleSet();
+    if (!ruleset) return;
     ruleset.sources.splice(Number(el.dataset.index), 1);
     ruleset.dirty = true;
     persist();
@@ -1693,19 +1744,19 @@ function onClick(event) {
     return;
   }
   if (action === "add-source") {
-    placeInRuleSet(state.ws, el.dataset.name, { after: "base-rules" });
+    placeInActiveRuleSet(el.dataset.name);
     persist();
     render();
     return;
   }
   if (action === "toggle-source") {
-    const ruleset = ensureRuleSet(state.ws);
+    const ruleset = selectedRuleSet() || ensureRuleSet(state.ws);
     const index = ruleset.sources.findIndex((item) => item.name === el.dataset.name);
     if (index >= 0) {
       ruleset.sources.splice(index, 1);
       ruleset.dirty = true;
     } else {
-      placeInRuleSet(state.ws, el.dataset.name, { after: "base-rules" });
+      placeInActiveRuleSet(el.dataset.name);
     }
     persist();
     render();

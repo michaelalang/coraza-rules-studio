@@ -645,10 +645,12 @@ export function movePiece(ws, from, piece, to) {
   return removed;
 }
 
-export function extractPiece(ws, from, piece) {
+export function extractPiece(ws, from, piece, rulesetName = "") {
   const id = piece.links?.[0]?.actions?.id;
   const name = uniqueSourceName(ws, id ? `${from.name}-${id}` : `${from.name}-rule`);
-  const ruleset = ws.docs.find((doc) => doc.kind === "RuleSet");
+  const ruleset = rulesetName
+    ? ws.docs.find((doc) => doc.kind === "RuleSet" && doc.name === rulesetName)
+    : ws.docs.find((doc) => doc.kind === "RuleSet");
   const at = ruleset ? ruleset.sources.findIndex((item) => item.name === from.name) : -1;
   const to = blankSource(ws, name);
   const removed = movePiece(ws, from, piece, to);
@@ -665,12 +667,14 @@ export function extractPiece(ws, from, piece) {
   return to;
 }
 
-export function placeInRuleSet(ws, name, { after = "base-rules" } = {}) {
-  const ruleset = ensureRuleSet(ws);
-  if (ruleset.sources.some((item) => item.name === name)) return ruleset;
-  const index = ruleset.sources.findIndex((item) => item.name === after);
+export function placeInRuleSet(ws, name, { after = "base-rules", ruleset = "" } = {}) {
+  const named = ruleset ? ws.docs.find((doc) => doc.kind === "RuleSet" && doc.name === ruleset) : null;
+  const target = named || (ruleset ? null : ensureRuleSet(ws));
+  if (!target) return null;
+  if (target.sources.some((item) => item.name === name)) return target;
+  const index = target.sources.findIndex((item) => item.name === after);
   const at = index >= 0 ? index + 1 : 0;
-  ruleset.sources.splice(at, 0, { name });
-  ruleset.dirty = true;
-  return ruleset;
+  target.sources.splice(at, 0, { name });
+  target.dirty = true;
+  return target;
 }

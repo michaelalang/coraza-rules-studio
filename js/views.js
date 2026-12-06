@@ -1,6 +1,7 @@
 import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, linksFromBuilder, placeById, valuePlaceholder } from "./builder.js";
 import { CONFIG_TITLES, OPERATORS, OUTCOMES, PHASES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isStudioRule, sourceMeta } from "./catalog.js";
 import { fileSourceOrder, findDoc, findPiece, mergeFileYaml, parseWorkspace } from "./cr.js";
+import { engineEnforcement } from "./learning.js";
 import { FIELD_KINDS, VALUE_COMPARES, fieldJoiner, incidentPreview, incidentSentence, patchStyle } from "./incident.js";
 import { serializeLinks, splitVarTokens } from "./seclang.js";
 import {
@@ -108,10 +109,42 @@ function navButton(current, attrs, title, count, dirty, off = false, tip = "") {
   return `<li class="pf-v6-c-nav__item${off ? " studio-out" : ""}"><button class="pf-v6-c-nav__link${current ? " pf-m-current" : ""}" type="button" ${attrs}${tip ? ` title="${esc(tip)}"` : ""}${current ? ` aria-current="page"` : ""}><span class="pf-v6-c-nav__link-text">${title}${dirty ? `<i class="studio-dirty"></i>` : ""}</span>${mark}${count == null ? "" : `<span class="pf-v6-c-badge pf-m-read">${count}</span>`}</button></li>`;
 }
 
-function ruleSetNames(ws) {
-  const ruleset = ws?.docs.find((doc) => doc.kind === "RuleSet");
+function rulesetFor(state) {
+  const docs = state?.ws?.docs || state?.docs || [];
+  const wanted = state?.rulesetName || "";
+  if (wanted) {
+    const match = docs.find((doc) => doc.kind === "RuleSet" && doc.name === wanted);
+    if (match) return match;
+  }
+  return docs.find((doc) => doc.kind === "RuleSet") || null;
+}
+
+function ruleSetNames(state) {
+  const ruleset = rulesetFor(state);
   if (!ruleset) return null;
-  return new Set(ruleset.sources.map((item) => item.name));
+  return new Set((ruleset.sources || []).map((item) => item.name));
+}
+
+function enforcementBar(state) {
+  const ruleset = rulesetFor(state);
+  if (!ruleset) return "";
+  const sets = state.ws.docs.filter((doc) => doc.kind === "RuleSet");
+  const info = engineEnforcement(state.ws, ruleset);
+  const choices = sets.length > 1
+    ? `<div class="studio-mode__choices" role="group" aria-label="Choose the rule set you are working on">${sets.map((doc) => {
+      const on = doc.name === ruleset.name;
+      const mode = engineEnforcement(state.ws, doc);
+      return `<button class="pf-v6-c-button ${on ? "pf-m-primary" : "pf-m-secondary"} studio-engine${on ? " is-current" : ""}" type="button" data-action="select-ruleset" data-name="${esc(doc.name)}" aria-pressed="${on ? "true" : "false"}"><span class="studio-engine__name">${on ? "Working on " : ""}${esc(doc.name)}</span><span class="studio-engine__meta">${mode.learning ? "Learning · log only" : "Sharp · block and drop"}</span></button>`;
+    }).join("")}</div>`
+    : "";
+  const toggle = info.learning
+    ? button("pf-m-primary", `data-action="set-sharp"`, "Set sharp")
+    : button("pf-m-secondary", `data-action="learn"`, "Learn");
+  const cloneLabel = state.clusterEngine ? "Clone engine" : "Clone rule set";
+  const status = info.learning
+    ? `${esc(ruleset.name)} is learning. Matches are logged. Block and drop stay in the rules and are not enforced.`
+    : `${esc(ruleset.name)} is sharp. Block and drop are enforced. Learn logs matches and keeps those actions until you set sharp again.`;
+  return `<section class="studio-mode" aria-label="Enforcement"><p class="studio-mode__label">${info.learning ? "Learning" : "Sharp"}</p><p class="studio-mode__status">${status}</p>${choices}<div class="pf-v6-l-flex pf-m-space-items-sm">${toggle}${button("pf-m-secondary", `data-action="clone-ruleset"`, cloneLabel)}</div></section>`;
 }
 
 function runsChip(names, sourceName) {
@@ -154,7 +187,7 @@ function outcomeOf(actions) {
 
 export function navHtml(state) {
   if (!state.ws) return hint("Open a rule file to browse sources.");
-  const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+  const ruleset = rulesetFor(state);
   const sources = state.ws.docs.filter((doc) => doc.kind === "RuleSource");
   const byName = new Map(sources.map((doc) => [doc.name, doc]));
   const ordered = [];
@@ -174,7 +207,7 @@ export function navHtml(state) {
     groups.get(chapter).push(doc);
   }
   const onSource = state.view.name === "source" ? state.view.docId : "";
-  const listed = ruleSetNames(state.ws);
+  const listed = ruleSetNames(state);
   let html = `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "overview" && !state.query, `data-nav="overview"`, "Overview")}</ul>`;
   for (const [chapter, docs] of groups) {
     const items = docs.map((doc) => {
@@ -188,13 +221,18 @@ export function navHtml(state) {
   if (data) {
     html += `<section class="pf-v6-c-nav__section" aria-label="Reference data"><h2 class="pf-v6-c-nav__section-title">Reference data</h2><ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "data", `data-nav="data" data-id="${esc(data.id)}"`, "Phrase lists", data.files.length, data.dirty)}</ul></section>`;
   }
-  html += `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, "Rule set order")}</ul>`;
+  const learning = ruleset && engineEnforcement(state.ws, ruleset).learning ? " · Learning" : "";
+  html += `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, `Rule set order${learning}`)}</ul>`;
   return html;
 }
 
 export function viewHtml(state) {
   if (!state.ws) return welcomeHtml();
-  if (state.query.trim()) return searchHtml(state);
+  const page = state.query.trim() ? searchHtml(state) : viewPage(state);
+  return `${enforcementBar(state)}${page}`;
+}
+
+function viewPage(state) {
   switch (state.view.name) {
     case "source":
       return sourceHtml(state);
@@ -236,7 +274,7 @@ function overviewHtml(state) {
   const threshold = insights.settings.inbound_anomaly_score_threshold;
   const critical = insights.settings.critical_anomaly_score;
   const level = insights.settings.blocking_paranoia_level;
-  const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+  const ruleset = rulesetFor(state);
   let lede;
   let steps = "";
   if (threshold) {
@@ -333,10 +371,10 @@ function sourceHtml(state) {
     if (section.title) {
       body += `<div class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">${esc(section.title)}</h2>${section.note ? hint(esc(section.note)) : ""}</div>`;
     }
-    body += `<div class="studio-rules">${renderRuleItems(doc, section.items, ruleSetNames(state.ws), targets)}</div>`;
+    body += `<div class="studio-rules">${renderRuleItems(doc, section.items, ruleSetNames(state), targets)}</div>`;
   }
   const filterBar = `<div class="pf-v6-c-toggle-group">${filters.filter((item) => item[2] > 0 || item[0] === "all").map(([id, label, n]) => `<div class="pf-v6-c-toggle-group__item"><button class="pf-v6-c-toggle-group__button${filter === id ? " pf-m-selected" : ""}" type="button" data-action="filter" data-id="${esc(doc.id)}" data-filter="${id}"><span class="pf-v6-c-toggle-group__text">${esc(label)} ${n}</span></button></div>`).join("")}</div>`;
-  const listed = ruleSetNames(state.ws);
+  const listed = ruleSetNames(state);
   const count = ruleCount(doc);
   const bundled = count > 1;
   const membershipTitle = !listed
@@ -454,7 +492,7 @@ function bundleHtml(doc, pieces, names, targets = []) {
 
 function ownedHtml(state) {
   const items = ownedRules(state.ws);
-  const names = ruleSetNames(state.ws);
+  const names = ruleSetNames(state);
   let body = hint("None yet. A custom rule or a virtual patch shows up here, with Delete on the card.");
   if (items.length) {
     const groups = [];
@@ -546,7 +584,7 @@ function searchHtml(state) {
     if (hits.length >= 40) break;
   }
   if (!hits.length) return `<div class="studio-page">${pageHead("", `No rules match “${esc(state.query.trim())}”`, "Try a rule id, a phrase from the message, or a family such as sqli.")}</div>`;
-  const names = ruleSetNames(state.ws);
+  const names = ruleSetNames(state);
   const groups = [];
   const seen = new Map();
   for (const hit of hits) {
@@ -840,7 +878,7 @@ function mergePanel(state) {
 
 function orderHtml(state) {
   const panel = mergePanel(state);
-  const ruleset = state.ws.docs.find((doc) => doc.kind === "RuleSet");
+  const ruleset = rulesetFor(state);
   if (!ruleset) {
     return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources"))}${panel}</div>`;
   }
