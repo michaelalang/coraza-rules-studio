@@ -27,6 +27,36 @@ export function esc(value) {
     .replace(/"/g, "&quot;");
 }
 
+function resourceWorkability(state, doc) {
+  const map = state?.clusterReadiness;
+  if (!map || !doc?.kind || !doc?.name) return null;
+  if (doc.kind !== "RuleSource" && doc.kind !== "RuleData" && doc.kind !== "RuleSet") return null;
+  return map[`${doc.kind}/${doc.name}`] || null;
+}
+
+function failedKindIcon(state, kind) {
+  const failed = (state.ws?.docs || []).filter((doc) => doc.kind === kind).flatMap((doc) => {
+    const mark = resourceWorkability(state, doc);
+    if (!mark || mark.ready) return [];
+    return [`${doc.name}: ${mark.message}`];
+  });
+  if (!failed.length) return "";
+  return statusIcon({ ready: false, message: failed.join("\n") });
+}
+
+function statusIcon(readiness) {
+  if (!readiness) return "";
+  if (readiness.ready) {
+    return `<span class="studio-status studio-status--ready" title="Ready" role="img" aria-label="Ready"><i class="fas fa-check-circle" aria-hidden="true"></i></span>`;
+  }
+  const message = readiness.message || "The operator has not marked this resource ready.";
+  return `<span class="studio-status studio-status--failed" title="${esc(message)}" role="img" aria-label="${esc(message)}"><i class="fas fa-times-circle" aria-hidden="true"></i></span>`;
+}
+
+function statusIconFor(state, doc) {
+  return statusIcon(resourceWorkability(state, doc));
+}
+
 function button(mod, attrs, text) {
   return `<button class="pf-v6-c-button ${mod}" type="button" ${attrs}>${text}</button>`;
 }
@@ -180,15 +210,17 @@ export function navHtml(state) {
     const items = docs.map((doc) => {
       const meta = sourceMeta(doc.name);
       const count = ruleCount(doc);
-      return navButton(onSource === doc.id, `data-nav="source" data-id="${esc(doc.id)}"`, esc(meta.title), navCount(countRoles(doc)), doc.dirty, Boolean(listed && !listed.has(doc.name)), count > 1 ? `${count} rules in one source` : "");
+      return navButton(onSource === doc.id, `data-nav="source" data-id="${esc(doc.id)}"`, `${esc(meta.title)}${statusIconFor(state, doc)}`, navCount(countRoles(doc)), doc.dirty, Boolean(listed && !listed.has(doc.name)), count > 1 ? `${count} rules in one source` : "");
     }).join("");
     html += `<section class="pf-v6-c-nav__section" aria-label="${esc(chapter)}"><h2 class="pf-v6-c-nav__section-title">${esc(chapter)}</h2><ul class="pf-v6-c-nav__list" role="list">${items}</ul></section>`;
   }
-  const data = state.ws.docs.find((doc) => doc.kind === "RuleData");
-  if (data) {
-    html += `<section class="pf-v6-c-nav__section" aria-label="Reference data"><h2 class="pf-v6-c-nav__section-title">Reference data</h2><ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "data", `data-nav="data" data-id="${esc(data.id)}"`, "Phrase lists", data.files.length, data.dirty)}</ul></section>`;
+  const dataDocs = state.ws.docs.filter((doc) => doc.kind === "RuleData");
+  if (dataDocs.length) {
+    const currentDataId = state.view.name === "data" ? (state.view.docId || dataDocs[0].id) : "";
+    const items = dataDocs.map((doc) => navButton(currentDataId === doc.id, `data-nav="data" data-id="${esc(doc.id)}"`, `${dataDocs.length > 1 ? esc(doc.name) : "Phrase lists"}${statusIconFor(state, doc)}`, doc.files.length, doc.dirty)).join("");
+    html += `<section class="pf-v6-c-nav__section" aria-label="Reference data"><h2 class="pf-v6-c-nav__section-title">Reference data</h2><ul class="pf-v6-c-nav__list" role="list">${items}</ul></section>`;
   }
-  html += `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, "Rule set order")}</ul>`;
+  html += `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, `Rule set order${failedKindIcon(state, "RuleSet") || statusIconFor(state, state.ws.docs.find((doc) => doc.kind === "RuleSet"))}`)}</ul>`;
   return html;
 }
 
@@ -272,7 +304,7 @@ function overviewHtml(state) {
     const count = ruleCount(doc);
     const bundled = count > 1 ? chip(`${count} rules, one source`, "score") : "";
     const status = listed ? `<div class="pf-v6-l-flex pf-m-space-items-sm">${runsChip(listed, doc.name)}${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(countRoles(doc)))}</span></div>` : `<div class="pf-v6-l-flex pf-m-space-items-sm">${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(countRoles(doc)))}</span></div>`;
-    const body = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(meta.title)}</h3></div><div class="pf-v6-c-card__body studio-stack"><p>${esc(meta.blurb)}</p>${status}</div>`;
+    const body = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(meta.title)}${statusIconFor(state, doc)}</h3></div><div class="pf-v6-c-card__body studio-stack"><p>${esc(meta.blurb)}</p>${status}</div>`;
     if (!listed) return `<button class="pf-v6-c-card pf-m-clickable studio-card" type="button" data-nav="source" data-id="${esc(doc.id)}">${body}</button>`;
     return `<article class="pf-v6-c-card studio-card${mark}"><button class="studio-card-open" type="button" data-nav="source" data-id="${esc(doc.id)}">${body}</button><div class="studio-card-actions">${runsButton(listed, doc.name, count)}</div></article>`;
   };
@@ -335,7 +367,7 @@ function sourceHtml(state) {
     if (section.title) {
       body += `<div class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">${esc(section.title)}</h2>${section.note ? hint(esc(section.note)) : ""}</div>`;
     }
-    body += `<div class="studio-rules">${renderRuleItems(doc, section.items, ruleSetNames(state.ws), targets)}</div>`;
+    body += `<div class="studio-rules">${renderRuleItems(doc, section.items, ruleSetNames(state.ws), targets, state)}</div>`;
   }
   const filterBar = `<div class="pf-v6-c-toggle-group">${filters.filter((item) => item[2] > 0 || item[0] === "all").map(([id, label, n]) => `<div class="pf-v6-c-toggle-group__item"><button class="pf-v6-c-toggle-group__button${filter === id ? " pf-m-selected" : ""}" type="button" data-action="filter" data-id="${esc(doc.id)}" data-filter="${id}"><span class="pf-v6-c-toggle-group__text">${esc(label)} ${n}</span></button></div>`).join("")}</div>`;
   const listed = ruleSetNames(state.ws);
@@ -353,7 +385,7 @@ function sourceHtml(state) {
     ? `<div class="pf-v6-c-alert pf-m-info" aria-label="Upstream rules"><p class="pf-v6-c-alert__title">This file is upstream Core Rule Set text. A rule added here is exported inside that text. A virtual patch stays in its own source and is easier to remove once the upstream rules cover the same attack.</p><div class="pf-v6-c-alert__action">${button("pf-m-link", `data-action="incident"`, "Write a virtual patch")}</div></div>`
     : isStudioRule(doc.name) ? hint("Delete removes a rule from the export. Deleting the last rule in a virtual patch also removes that patch from the rule set.") : "";
   return `<div class="studio-page">
-    ${pageHead(esc(meta.chapter), esc(meta.title), esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
+    ${pageHead(esc(meta.chapter), `${esc(meta.title)}${statusIconFor(state, doc)}`, esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
     ${bundled ? `<section class="studio-bundle${listed ? (listed.has(doc.name) ? " studio-in" : " studio-out") : ""}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h2 class="pf-v6-c-title pf-m-xl">${esc(meta.title)}</h2><p>${esc(bundleCopy(doc))}${listed ? (listed.has(doc.name) ? " Both run." : " Neither runs until you add the source.") : ""}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${listed ? `${runsChip(listed, doc.name)}${runsButton(listed, doc.name, count)}` : chip(`${count} rules, one source`, "score")}</div></header>${body}</section>` : body}
   </div>`;
 }
@@ -381,7 +413,7 @@ function moveControl(doc, piece, targets, canExtract) {
   return `<div class="studio-move">${extract}${menu}</div>`;
 }
 
-function renderRuleItems(doc, items, names = null, targets = []) {
+function renderRuleItems(doc, items, names = null, targets = [], state = null) {
   let html = "";
   for (let i = 0; i < items.length; ) {
     const piece = items[i];
@@ -396,12 +428,12 @@ function renderRuleItems(doc, items, names = null, targets = []) {
         group.push(items[j]);
         j++;
       }
-      html += exceptionCard(group);
+      html += exceptionCard(group, doc, state);
       i = j;
       continue;
     }
     const place = rulePlace(doc, piece);
-    html += ruleCard(piece, doc, names, { bundle: place.total > 1, index: place.index, total: place.total, targets });
+    html += ruleCard(piece, doc, names, { bundle: place.total > 1, index: place.index, total: place.total, targets }, state);
     i++;
   }
   return html;
@@ -440,18 +472,18 @@ function bundleCopy(doc) {
   return `${named} are bundled in ${doc.name}. The rule set includes this source, so they run or stop together.`;
 }
 
-function bundleHtml(doc, pieces, names, targets = []) {
+function bundleHtml(doc, pieces, names, targets = [], state = null) {
   const count = ruleCount(doc);
   const meta = sourceMeta(doc.name);
   const tone = names ? (names.has(doc.name) ? " studio-in" : " studio-out") : "";
   const cards = pieces.map((piece) => {
     const place = rulePlace(doc, piece);
-    return ruleCard(piece, doc, names, { bundle: true, index: place.index, total: place.total, targets });
+    return ruleCard(piece, doc, names, { bundle: true, index: place.index, total: place.total, targets }, state);
   }).join("");
   const partial = pieces.length < count ? ` Showing ${pieces.length} of ${count} here.` : "";
-  const state = !names ? "" : names.has(doc.name) ? " Both run." : " Neither runs until you add the source.";
+  const runNote = !names ? "" : names.has(doc.name) ? " Both run." : " Neither runs until you add the source.";
   const actions = names ? `${runsChip(names, doc.name)}${runsButton(names, doc.name, count)}` : chip(`${count} rules, one source`, "score");
-  return `<section class="studio-bundle${tone}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h3 class="pf-v6-c-title pf-m-lg">${esc(meta.title)}</h3><p>${esc(bundleCopy(doc))}${esc(partial)}${esc(state)}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${actions}</div></header><div class="studio-rules">${cards}</div></section>`;
+  return `<section class="studio-bundle${tone}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h3 class="pf-v6-c-title pf-m-lg">${esc(meta.title)}${statusIconFor(state, doc)}</h3><p>${esc(bundleCopy(doc))}${esc(partial)}${esc(runNote)}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${actions}</div></header><div class="studio-rules">${cards}</div></section>`;
 }
 
 function ownedHtml(state) {
@@ -469,12 +501,12 @@ function ownedHtml(state) {
       }
       seen.get(item.doc.id).pieces.push(item.piece);
     }
-    body = `<div class="studio-rules">${groups.map((group) => ruleCount(group.doc) > 1 ? bundleHtml(group.doc, group.pieces, names, otherSources(state.ws, group.doc)) : ruleCard(group.pieces[0], group.doc, names)).join("")}</div>`;
+    body = `<div class="studio-rules">${groups.map((group) => ruleCount(group.doc) > 1 ? bundleHtml(group.doc, group.pieces, names, otherSources(state.ws, group.doc), state) : ruleCard(group.pieces[0], group.doc, names, {}, state)).join("")}</div>`;
   }
   return `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Rules you added</h2>${hint("Download YAML writes that rule together with the RuleSet that runs it. Delete removes one rule. A source with several rules is added or removed as a whole.")}${body}</section>`;
 }
 
-function ruleCard(piece, doc, names = null, place = {}) {
+function ruleCard(piece, doc, names = null, place = {}, state = null) {
   const link = piece.links[0];
   const title = titleFor(piece);
   const sentence = sentenceFor(link, piece.links);
@@ -484,7 +516,7 @@ function ruleCard(piece, doc, names = null, place = {}) {
   const kind = tags.includes("virtual-patch") || doc?.name?.startsWith("virtual-patch-") ? "Virtual patch" : "Custom rule";
   const pills = pillsFor(link).map((pill) => chip(pill.text, pill.tone)).join("");
   const id = link.actions?.id ? `#${link.actions.id}` : link.directive;
-  const heading = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(title)}</h3><span class="pf-v6-c-badge pf-m-read">${esc(id)}</span></div>`;
+  const heading = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(title)}${statusIconFor(state, doc)}</h3><span class="pf-v6-c-badge pf-m-read">${esc(id)}</span></div>`;
   const bundled = Boolean(place.bundle && place.total > 1);
   const member = bundled
     ? chip(`${place.index} of ${place.total} in this source`, "score")
@@ -509,13 +541,13 @@ function ruleCard(piece, doc, names = null, place = {}) {
   </article>`;
 }
 
-function exceptionCard(group) {
+function exceptionCard(group, doc = null, state = null) {
   const link = group[0].links[0];
   const idList = group.map((piece) => piece.links[0].exception.id);
   const ids = idList.length > 6 ? `${idList.slice(0, 6).join(", ")}, and ${idList.length - 6} more` : idList.join(", ");
   const uids = group.map((piece) => piece.uid).join(",");
   return `<button class="pf-v6-c-card pf-m-clickable studio-card" type="button" data-action="open-exceptions" data-uids="${esc(uids)}">
-    <div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(titleFor(group[0]))}</h3><span class="pf-v6-c-badge pf-m-read">${group.length} rule${group.length === 1 ? "" : "s"}</span></div>
+    <div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(titleFor(group[0]))}${statusIconFor(state, doc)}</h3><span class="pf-v6-c-badge pf-m-read">${group.length} rule${group.length === 1 ? "" : "s"}</span></div>
     <div class="pf-v6-c-card__body studio-stack"><p>${esc(group.length === 1 ? `Rule ${idList[0]}.` : `Rules ${ids}.`)}</p><div class="pf-v6-l-flex">${chip("Exception")}</div></div>
   </button>`;
 }
@@ -560,8 +592,8 @@ function searchHtml(state) {
     seen.get(hit.doc.id).pieces.push(hit.piece);
   }
   const cards = groups.map((group) => {
-    if (ruleCount(group.doc) > 1) return bundleHtml(group.doc, group.pieces, names, otherSources(state.ws, group.doc));
-    return `<div>${ruleCard(group.pieces[0], group.doc, names)}${hint(esc(group.meta.title))}</div>`;
+    if (ruleCount(group.doc) > 1) return bundleHtml(group.doc, group.pieces, names, otherSources(state.ws, group.doc), state);
+    return `<div>${ruleCard(group.pieces[0], group.doc, names, {}, state)}${hint(esc(group.meta.title))}</div>`;
   }).join("");
   return `<div class="studio-page">${pageHead("Search", `${hits.length}${hits.length === 40 ? "+" : ""} matching rules`)}
     <div class="studio-rules">${cards}</div></div>`;
@@ -599,7 +631,7 @@ function editorHtml(state) {
     : `<pre class="pf-v6-c-code-block__pre studio-preview" id="seclang-preview">${esc(seclangText(ed))}</pre>`;
   return `<div class="studio-page">
     <div class="pf-v6-l-flex pf-m-align-items-center studio-toolbar">
-      <div class="studio-stack">${button("pf-m-link", `data-action="back"`, `Back to ${esc(meta.title || "source")}`)}<p class="studio-kicker">${esc(meta.title || "")}${link.actions?.id ? ` · ${esc(link.actions.id)}` : ""}</p></div>
+      <div class="studio-stack">${button("pf-m-link", `data-action="back"`, `Back to ${esc(meta.title || "source")}`)}<p class="studio-kicker">${esc(meta.title || "")}${statusIconFor(state, doc)}${link.actions?.id ? ` · ${esc(link.actions.id)}` : ""}</p></div>
       <div class="pf-v6-l-flex pf-m-space-items-sm">
         ${!ed.isNew && doc && (kind === "rule" || kind === "action") && ruleCount(doc) > 1 ? moveControl(doc, { uid: ed.uid }, otherSources(state.ws, doc), true) : ""}
         ${ed.isNew ? "" : button("pf-m-secondary", `data-action="duplicate"`, "Copy to custom rules")}
@@ -742,7 +774,7 @@ function builderHtml(state) {
   const canDelete = Boolean(saved && isStudioRule(doc.name, saved.links?.[0]?.actions?.tags || []));
   const examples = `<div class="pf-v6-l-flex pf-m-space-items-sm">${BUILDER_EXAMPLES.map((item) => button("pf-m-secondary", `data-action="builder-example" data-example="${esc(item.id)}"`, esc(item.label))).join("")}</div>`;
   return `<div class="studio-page">
-    ${pageHead(meta ? esc(meta.title) : "Custom rules", form.isNew ? "Match a value and block it" : "Edit this match", "Choose the place the way you would describe it. A header named User-Agent equals curl. Add Content-Encoding and Accept-Encoding when the same value can be in more than one header. Every line has to match.", button("pf-m-link", `data-action="back"`, "Back"))}
+    ${pageHead(meta ? `${esc(meta.title)}${statusIconFor(state, doc)}` : "Custom rules", form.isNew ? "Match a value and block it" : "Edit this match", "Choose the place the way you would describe it. A header named User-Agent equals curl. Add Content-Encoding and Accept-Encoding when the same value can be in more than one header. Every line has to match.", button("pf-m-link", `data-action="back"`, "Back"))}
     <div class="studio-editor">
       <div class="studio-stack">
         <p class="studio-sentence" id="builder-sentence">${esc(builderSentence(form))}</p>
@@ -863,7 +895,7 @@ function orderHtml(state) {
     const meta = sourceMeta(item.name);
     const count = doc ? ruleCount(doc) : 0;
     const bundled = count > 1 ? chip(`${count} rules, one source`, "score") : "";
-    return `<div class="pf-v6-c-data-list__item studio-in" role="listitem"><div class="pf-v6-c-data-list__item-row"><div class="pf-v6-c-data-list__item-content"><div class="pf-v6-c-data-list__cell"><span class="pf-v6-c-badge pf-m-read">${index + 1}</span></div><div class="pf-v6-c-data-list__cell"><strong>${esc(meta.title)}</strong> ${chip("Runs", "ok")} ${bundled}<div class="pf-v6-c-helper-text">${esc(item.name)}${doc ? "" : " · missing source"}</div></div></div><div class="pf-v6-c-data-list__item-action">${button("pf-m-link pf-m-inline", `data-action="move" data-dir="-1" data-index="${index}"`, "Up")} ${button("pf-m-link pf-m-inline", `data-action="move" data-dir="1" data-index="${index}"`, "Down")} ${button("pf-m-link pf-m-inline", `data-action="drop-source" data-index="${index}"`, "Remove")}</div></div></div>`;
+    return `<div class="pf-v6-c-data-list__item studio-in" role="listitem"><div class="pf-v6-c-data-list__item-row"><div class="pf-v6-c-data-list__item-content"><div class="pf-v6-c-data-list__cell"><span class="pf-v6-c-badge pf-m-read">${index + 1}</span></div><div class="pf-v6-c-data-list__cell"><strong>${esc(meta.title)}</strong> ${statusIconFor(state, doc || { kind: "RuleSource", name: item.name })} ${chip("Runs", "ok")} ${bundled}<div class="pf-v6-c-helper-text">${esc(item.name)}${doc ? "" : " · missing source"}</div></div></div><div class="pf-v6-c-data-list__item-action">${button("pf-m-link pf-m-inline", `data-action="move" data-dir="-1" data-index="${index}"`, "Up")} ${button("pf-m-link pf-m-inline", `data-action="move" data-dir="1" data-index="${index}"`, "Down")} ${button("pf-m-link pf-m-inline", `data-action="drop-source" data-index="${index}"`, "Remove")}</div></div></div>`;
   }).join("");
   const extras = missing.map((doc) => {
     const count = ruleCount(doc);
@@ -871,11 +903,19 @@ function orderHtml(state) {
     return button("pf-m-secondary", `data-action="add-source" data-name="${esc(doc.name)}"`, esc(label));
   }).join("");
   const data = ruleset.data.map((item) => `<code>${esc(item.name)}</code>`).join(", ");
-  return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.", apply)}
+  return `<div class="studio-page">${pageHead(`${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.", apply)}
     ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>
     ${extras ? `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Not in the rule set</h2>${hint("These sources are in the file but the operator will not compile them until they are listed.")}<div class="pf-v6-l-flex pf-m-space-items-sm">${extras}</div></section>` : ""}
-    ${data ? hint(`Phrase lists: ${data}`) : ""}</div>`;
+    ${data ? hint(`Phrase lists: ${data}`) : ""}
+    ${otherRulesets(state, ruleset)}</div>`;
+}
+
+function otherRulesets(state, current) {
+  const others = (state.ws?.docs || []).filter((doc) => doc.kind === "RuleSet" && doc !== current);
+  if (!others.length) return "";
+  const rows = others.map((doc) => `<li>${esc(doc.name)}${statusIconFor(state, doc)}</li>`).join("");
+  return `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Other rule sets</h2><ul class="pf-v6-c-list">${rows}</ul></section>`;
 }
 
 function dataHtml(state) {
@@ -884,7 +924,7 @@ function dataHtml(state) {
   const file = doc.files.find((item) => item.uid === state.view.fileUid) || doc.files[0];
   const buttons = doc.files.map((item) => navButton(item.uid === file?.uid, `data-action="open-file" data-id="${esc(doc.id)}" data-file="${esc(item.uid)}"`, esc(item.name), item.text.split("\n").length, false)).join("");
   const text = file ? (file.dirty ? file.generated : file.text) : "";
-  return `<div class="studio-page">${pageHead(`RuleData · ${esc(doc.name)}`, "Phrase lists", `Rules that use <code>@pmFromFile</code> read these names. A line is a phrase. A trailing slash matches that path and everything under it.`)}
+  return `<div class="studio-page">${pageHead(`RuleData · ${esc(doc.name)}${statusIconFor(state, doc)}`, "Phrase lists", `Rules that use <code>@pmFromFile</code> read these names. A line is a phrase. A trailing slash matches that path and everything under it.`)}
     <div class="studio-data"><nav class="pf-v6-c-nav" aria-label="Phrase lists"><ul class="pf-v6-c-nav__list" role="list">${buttons}</ul></nav>
       <div class="studio-stack">${file ? `<h2 class="pf-v6-c-title pf-m-xl">${esc(file.name)}</h2>${area(`id="data-text" class="studio-mono" data-file="${esc(file.uid)}" data-doc="${esc(doc.id)}" spellcheck="false"`, esc(text))}` : ""}</div>
     </div></div>`;

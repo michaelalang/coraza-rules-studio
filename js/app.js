@@ -5,7 +5,7 @@ import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
 import { cloneLinks, emptyActions, rulesTextFromPieces, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
 import { isStudioRule, sourceMeta } from "./catalog.js";
-import { HOST_SOURCE, clusterContextAction, describeHostContext, hostMessageOk, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
+import { HOST_SOURCE, clusterContextAction, describeHostContext, hostMessageOk, readinessMap, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
 import { navHtml, viewHtml } from "./views.js";
 
 // Standalone uses the document. The OpenShift page mounts the studio in a
@@ -44,6 +44,7 @@ const state = {
     result: null,
   },
   query: "",
+  clusterReadiness: {},
 };
 
 const STORE = "rule-studio-v1";
@@ -2251,6 +2252,7 @@ function clearClusterWorkspace() {
   state.builder = null;
   state.incident = null;
   state.view = { name: "welcome" };
+  state.clusterReadiness = {};
   render();
 }
 
@@ -2276,6 +2278,8 @@ function onHostMessage(event) {
     clearClusterWorkspace();
     return;
   }
+  const readinessChanged = JSON.stringify(readinessMap(data.items || [])) !== JSON.stringify(state.clusterReadiness || {});
+  state.clusterReadiness = readinessMap(data.items || []);
   const yaml = yamlFromClusterItems(data.items || [], data.namespace);
   const switching = clusterLoaded && data.namespace !== clusterNamespace;
   const action = switching
@@ -2291,6 +2295,7 @@ function onHostMessage(event) {
   if (action === "ignore") return;
   if (action === "banner" || action === "keep") {
     showAccessBanner(notice);
+    if (readinessChanged && state.ws) render();
     return;
   }
   if (action === "adopt") {
@@ -2300,6 +2305,7 @@ function onHostMessage(event) {
     awaitingSave = false;
     expectedSave = null;
     showAccessBanner(notice);
+    if (readinessChanged && state.ws) render();
     return;
   }
   awaitingSave = false;

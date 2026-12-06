@@ -1,4 +1,5 @@
-FROM registry.access.redhat.com/ubi9/nodejs-22:latest AS plugin
+FROM registry.access.redhat.com/hi/nodejs:22-builder AS plugin
+#FROM registry.access.redhat.com/ubi9/nodejs-22:latest AS plugin
 USER 0
 WORKDIR /src
 COPY plugin/package.json plugin/package-lock.json ./

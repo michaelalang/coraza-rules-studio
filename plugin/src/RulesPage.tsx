@@ -91,6 +91,12 @@ type K8sItem = {
   kind?: string;
   metadata?: { name?: string; namespace?: string; resourceVersion?: string; labels?: Record<string, string>; annotations?: Record<string, string> };
   spec?: Record<string, unknown>;
+  status?: {
+    ready?: boolean | string;
+    message?: string;
+    failure?: string;
+    conditions?: { type?: string; status?: string; message?: string }[];
+  };
 };
 
 type LoadState = {
@@ -278,7 +284,7 @@ function Banner({ tone, title, text }: { tone: "warning" | "danger" | "info"; ti
   const background = tone === "danger" ? "#faeae8" : tone === "info" ? "#e7f1fa" : "#fdf7e7";
   const border = tone === "danger" ? "#c9190b" : tone === "info" ? "#06c" : "#f0ab00";
   return (
-    <div role="status" style={{ background, borderLeft: `4px solid ${border}`, margin: "16px 16px 0", padding: "12px 16px" }}>
+    <div role="status" style={{ background, borderLeft: `4px solid ${border}`, color: "#151515", margin: "16px 16px 0", padding: "12px 16px" }}>
       <strong style={{ display: "block", marginBottom: 4 }}>{title}</strong>
       <span>{text}</span>
     </div>
@@ -292,7 +298,7 @@ export default function RulesPage() {
   const [studioHost, setStudioHost] = React.useState<HTMLDivElement | null>(null);
   const payload = React.useRef<Record<string, unknown>>({});
   useStudio(studioHost, selected && !listDenied);
-  const itemsKey = JSON.stringify(items.map((item) => ({ kind: item.kind, name: item.metadata?.name, spec: item.spec })).sort((left, right) => (left.kind || "").localeCompare(right.kind || "") || (left.name || "").localeCompare(right.name || "")));
+  const itemsKey = JSON.stringify(items.map((item) => ({ kind: item.kind, name: item.metadata?.name, resourceVersion: item.metadata?.resourceVersion, spec: item.spec, status: item.status })).sort((left, right) => (left.kind || "").localeCompare(right.kind || "") || (left.name || "").localeCompare(right.name || "")));
 
   let banner: { tone: "warning" | "danger" | "info"; title: string; text: string } | null = null;
   if (!selected) {
@@ -353,11 +359,12 @@ export default function RulesPage() {
     return () => window.removeEventListener("message", onMessage);
   }, [send, setActiveNamespace, applySave, namespace, itemsKey, readOnly, loaded, error, listDenied]);
 
+  const studioVisible = selected && !listDenied;
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 76px)", minHeight: "36rem" }}>
       <NamespaceBar onNamespaceChange={setActiveNamespace} />
-      {banner ? <Banner tone={banner.tone} title={banner.title} text={banner.text} /> : null}
-      {selected && !listDenied ? (
+      {banner && !studioVisible ? <Banner tone={banner.tone} title={banner.title} text={banner.text} /> : null}
+      {studioVisible ? (
         <div
           ref={setStudioHost}
           style={{ flex: "1 1 auto", minHeight: "32rem", height: "100%" }}

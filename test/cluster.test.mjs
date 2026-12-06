@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accessSummary, clusterContextAction, describeHostContext, savedClusterMatches, yamlFromClusterItems } from "../js/cluster.js";
+import { accessSummary, clusterContextAction, describeHostContext, readinessMap, resourceReadiness, savedClusterMatches, yamlFromClusterItems } from "../js/cluster.js";
 import { mergeFileYaml, parseWorkspace } from "../js/cr.js";
 
 const apiVersion = "waf.k8s.coraza.io/v1alpha1";
@@ -68,6 +68,50 @@ test("a rule removal is not reloaded from an unchanged or failed cluster read", 
     [{ kind: "RuleData", metadata: { name: "phrases" }, spec: { files: { "demo.data": "one\n" } } }],
     [{ kind: "RuleData", name: "phrases", spec: { files: { "demo.data": "one" } } }],
   ), true);
+});
+
+test("resource readiness reads status.ready and keeps each CR failure separate", () => {
+  assert.deepEqual(resourceReadiness({ ready: true }), { ready: true, message: "" });
+  assert.deepEqual(resourceReadiness({ ready: false, message: "rule broke" }), { ready: false, message: "rule broke" });
+  assert.equal(resourceReadiness({
+    conditions: [{ type: "Ready", status: "True", message: "Rules validated successfully" }],
+  }).ready, true);
+  const failed = resourceReadiness({
+    conditions: [
+      { type: "Ready", status: "False", reason: "InvalidRules", message: "sec rule failed" },
+      { type: "Degraded", status: "True", reason: "InvalidRules", message: "sec rule failed" },
+    ],
+  });
+  assert.equal(failed.ready, false);
+  assert.equal(failed.message, "sec rule failed");
+  const detailed = resourceReadiness({
+    conditions: [
+      { type: "Ready", status: "False", message: "source rejected" },
+      { type: "Degraded", status: "True", message: "line 3: unknown operator" },
+    ],
+  });
+  assert.equal(detailed.message, "source rejected\nline 3: unknown operator");
+  assert.equal(resourceReadiness(undefined), null);
+  assert.equal(resourceReadiness({
+    conditions: [
+      { type: "Ready", status: "False", message: "waiting" },
+      { type: "Progressing", status: "True", message: "waiting" },
+    ],
+  }), null);
+  const map = readinessMap([
+    { kind: "RuleSource", metadata: { name: "block" }, status: { conditions: [{ type: "Ready", status: "True", message: "Rules validated successfully" }] } },
+    { kind: "RuleSource", metadata: { name: "bad" }, status: { conditions: [{ type: "Ready", status: "False", message: "bad source" }, { type: "Degraded", status: "True", message: "bad source" }] } },
+    { kind: "RuleSet", metadata: { name: "default" }, status: { conditions: [{ type: "Ready", status: "False", message: "compile failed" }] } },
+    { kind: "RuleSource", metadata: { name: "pending" }, status: { conditions: [{ type: "Progressing", status: "True", message: "working" }, { type: "Ready", status: "False", message: "working" }] } },
+    { kind: "RuleData", metadata: { name: "phrases" } },
+    { kind: "Engine", metadata: { name: "waf" }, status: { ready: false, message: "ignored" } },
+  ]);
+  assert.equal(map["RuleSource/block"].ready, true);
+  assert.equal(map["RuleSource/bad"].message, "bad source");
+  assert.equal(map["RuleSet/default"].message, "compile failed");
+  assert.equal(map["RuleSource/pending"], undefined);
+  assert.equal(map["RuleData/phrases"], undefined);
+  assert.equal(map["Engine/waf"], undefined);
 });
 
 test("open files merge into one rule set and keep source order", () => {

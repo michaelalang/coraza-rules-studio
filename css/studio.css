@@ -493,6 +493,24 @@ label.pf-v6-c-label {
   display: none;
 }
 
+.studio-status {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.35rem;
+  font-size: 0.75rem;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.studio-status--ready {
+  color: #3e8635;
+}
+
+.studio-status--failed {
+  color: #c9190b;
+  cursor: help;
+}
+
 @media (max-width: 74.99rem) {
   .studio-editor,
   .studio-data,
