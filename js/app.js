@@ -44,6 +44,7 @@ const state = {
     result: null,
   },
   query: "",
+  folded: {},
   clusterReadiness: {},
 };
 
@@ -130,11 +131,32 @@ function restoreScroll(saved) {
   }
 }
 
+function captureDrafts() {
+  if (state.editor) {
+    state.editor.folded = state.folded;
+    const tag = byId("tag-input");
+    if (tag) state.editor.pendingTag = tag.value;
+    if (dom.querySelector("[data-custom-score]")) {
+      const scores = {};
+      dom.querySelectorAll("[data-custom-score]").forEach((el) => {
+        scores[el.dataset.link || "0"] = el.value;
+      });
+      state.editor.pendingScores = scores;
+    }
+  }
+  if (state.builder) {
+    const tag = byId("builder-tag-input");
+    if (tag) state.builder.pendingTag = tag.value;
+  }
+}
+
 function render() {
   const scroll = captureScroll();
+  captureDrafts();
   captureSeclang();
   captureException();
   captureData();
+  if (state.editor) state.editor.folded = state.folded;
   state.clusterNamespace = clusterNamespace;
   state.clusterFileOpen = clusterFileOpen();
   state.clusterLoaded = clusterLoaded;
@@ -571,8 +593,37 @@ function commitEditorTag() {
   if (!input || !Array.isArray(tags)) return false;
   const added = pushTags(tags, input.value);
   if (String(input.value || "").trim()) input.value = "";
+  state.editor.pendingTag = "";
   if (added) state.editor.structuredDirty = true;
   return added;
+}
+
+function commitPendingScores() {
+  const ed = state.editor;
+  if (!ed?.links) return;
+  const before = JSON.stringify(ed.links);
+  dom.querySelectorAll("#main [data-setvar]").forEach((el) => {
+    const link = ed.links[Number(el.dataset.link || 0)];
+    const index = Number(el.dataset.setvar);
+    if (!link?.actions?.setvars || index < 0 || index >= link.actions.setvars.length) return;
+    link.actions.setvars[index] = el.value.trim();
+  });
+  for (const link of ed.links) {
+    if (link.actions?.setvars) link.actions.setvars = link.actions.setvars.filter((item) => item !== "");
+  }
+  dom.querySelectorAll("#main [data-custom-score]").forEach((el) => {
+    const value = el.value.trim();
+    if (!value.includes("=")) return;
+    const link = ed.links[Number(el.dataset.link || 0)];
+    if (!link?.actions) return;
+    link.actions.setvars.push(value);
+    el.value = "";
+  });
+  ed.pendingScores = {};
+  if (JSON.stringify(ed.links) !== before) {
+    ed.structuredDirty = true;
+    ed.error = "";
+  }
 }
 
 function commitBuilderTag() {
@@ -748,7 +799,16 @@ function assignBind(link, key, el) {
     case "audit": actions.audit = value; break;
     case "capture": actions.capture = value; break;
     case "multiMatch": actions.multiMatch = value; break;
+    case "skip": actions.skip = value.trim(); break;
     case "skipAfter": actions.skipAfter = value.trim(); break;
+    case "disruptiveValue": actions.disruptiveValue = value; break;
+    case "disruptive":
+      actions.disruptive = value;
+      if (value !== "redirect" && value !== "proxy") actions.disruptiveValue = "";
+      break;
+    case "tags":
+      actions.tags = value.split(/\n|,/).map((item) => item.trim()).filter(Boolean);
+      break;
     case "marker": link.marker = value; break;
     case "argsRaw": link.argsRaw = value; break;
     case "ctls":
@@ -770,6 +830,7 @@ function assignBind(link, key, el) {
 }
 
 function setOutcome(actions, id) {
+  actions.disruptiveValue = "";
   if (id === "log") {
     actions.disruptive = "pass";
     actions.log = "log";
@@ -1012,6 +1073,7 @@ function saveEditor({ stay = false } = {}) {
   const ed = state.editor;
   if (!ed) return true;
   syncEditorFields();
+  commitPendingScores();
   captureSeclang();
   captureException();
   commitEditorTag();
@@ -1234,6 +1296,7 @@ function onClick(event) {
     state.editor = null;
     state.query = "";
     byId("search").value = "";
+    if (el.dataset.engine && clusterEngines.some((item) => item.name === el.dataset.engine)) clusterEngineName = el.dataset.engine;
     state.view = el.dataset.nav === "source" ? { name: "source", docId: el.dataset.id } : el.dataset.nav === "data" ? { name: "data", docId: el.dataset.id } : { name: el.dataset.nav };
     render();
     return;
@@ -1573,7 +1636,9 @@ function onClick(event) {
     return;
   }
   if (action === "outcome") {
-    setOutcome(state.editor.links[0].actions, el.dataset.outcome);
+    const link = state.editor.links[Number(el.dataset.link || 0)];
+    if (!link?.actions) return;
+    setOutcome(link.actions, el.dataset.outcome);
     state.editor.structuredDirty = true;
     render();
     return;
@@ -1663,7 +1728,8 @@ function onClick(event) {
     return;
   }
   if (action === "remove-score") {
-    state.editor.links[0].actions.setvars.splice(Number(el.dataset.index), 1);
+    const link = state.editor.links[Number(el.dataset.link || 0)];
+    link?.actions?.setvars?.splice(Number(el.dataset.index), 1);
     state.editor.structuredDirty = true;
     render();
     return;
@@ -1778,6 +1844,7 @@ function onClick(event) {
     return;
   }
   if (action === "toggle-source") {
+    if (el.dataset.engine && clusterEngines.some((item) => item.name === el.dataset.engine)) clusterEngineName = el.dataset.engine;
     let ruleset = selectedRuleSet();
     if (!ruleset && !selectedEngine()) ruleset = ensureRuleSet(state.ws);
     if (!ruleset) {
@@ -1813,6 +1880,22 @@ function onInput(event) {
     captureData();
     byId("export-btn").classList.toggle("is-dirty", true);
     byId("export-btn").textContent = "Export changes";
+    return;
+  }
+  if (el.dataset.setvar != null && state.editor?.links) {
+    const link = linkAt(el);
+    const index = Number(el.dataset.setvar);
+    if (link?.actions?.setvars && index >= 0 && index < link.actions.setvars.length) {
+      link.actions.setvars[index] = el.value;
+      state.editor.structuredDirty = true;
+      state.editor.error = "";
+      refreshEditor();
+    }
+    return;
+  }
+  if (el.dataset.customScore != null && state.editor) {
+    if (!state.editor.pendingScores) state.editor.pendingScores = {};
+    state.editor.pendingScores[el.dataset.link || "0"] = el.value;
     return;
   }
   if (el.dataset.bind && state.editor?.links) {
@@ -1940,7 +2023,9 @@ function onChange(event) {
     return;
   }
   if (el.dataset.action === "add-score" && el.value) {
-    state.editor.links[0].actions.setvars.push(el.value);
+    const link = state.editor.links[Number(el.dataset.link || 0)];
+    if (!link?.actions) return;
+    link.actions.setvars.push(el.value);
     state.editor.structuredDirty = true;
     render();
     return;
@@ -2000,13 +2085,11 @@ function onKeydown(event) {
     byId("builder-tag-input")?.focus();
     return;
   }
-  if (event.key === "Enter" && event.target.id === "custom-score") {
+  if (event.key === "Enter" && event.target.dataset?.customScore != null) {
     event.preventDefault();
-    const value = event.target.value.trim();
-    if (!value.includes("=")) return;
-    state.editor.links[0].actions.setvars.push(value);
-    state.editor.structuredDirty = true;
+    commitPendingScores();
     render();
+    return;
   }
   if (event.key === "Escape" && byId("file-menu") && !byId("file-menu").hidden) {
     closeFileMenu();
@@ -2187,6 +2270,24 @@ function onFocusOut(event) {
   const id = event.target?.id;
   if (id === "tag-input" && commitEditorTag()) refreshEditor();
   if (id === "builder-tag-input" && commitBuilderTag()) refreshBuilder();
+  const score = event.target;
+  if (score?.dataset?.customScore != null && score.isConnected && state.editor) {
+    const value = score.value.trim();
+    if (!value.includes("=")) return;
+    const link = state.editor.links[Number(score.dataset.link || 0)];
+    if (!link?.actions) return;
+    link.actions.setvars.push(value);
+    state.editor.structuredDirty = true;
+    score.value = "";
+    if (state.editor.pendingScores) state.editor.pendingScores[score.dataset.link || "0"] = "";
+    refreshEditor();
+  }
+}
+
+function onToggle(event) {
+  const el = event.target;
+  if (!(el instanceof HTMLDetailsElement) || !el.dataset.fold) return;
+  state.folded[el.dataset.fold] = !el.open;
 }
 
 function publishClusterEdits(updatedDocs, deletedDocs, message) {
@@ -2447,6 +2548,7 @@ function activate(root) {
     activeRoot.removeEventListener("keyup", shieldFormKeys);
     activeRoot.removeEventListener("keypress", shieldFormKeys);
     activeRoot.removeEventListener("focusout", onFocusOut);
+    activeRoot.removeEventListener("toggle", onToggle, true);
   }
   dom = root || document;
   if (activeRoot !== dom) {
@@ -2457,6 +2559,7 @@ function activate(root) {
     dom.addEventListener("keyup", shieldFormKeys);
     dom.addEventListener("keypress", shieldFormKeys);
     dom.addEventListener("focusout", onFocusOut);
+    dom.addEventListener("toggle", onToggle, true);
     byId("file-input")?.addEventListener("change", onFileInput);
     activeRoot = dom;
   }

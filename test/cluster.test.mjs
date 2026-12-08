@@ -296,4 +296,108 @@ spec:
   const quiet = navHtml({ ...state, clusterEngines: [], clusterEngine: null, view: { name: "overview" } });
   assert.equal(engineBarHtml({ ...state, clusterEngines: [], clusterEngine: null }), "");
   assert.match(quiet, /Rule set order/);
+  assert.match(quiet, /data-fold="nav:Foundation"/);
+  assert.equal(quiet.includes("Working on"), false);
+});
+
+test("rules group by engine and purpose and collapse the ones you are not working on", () => {
+  const ws = parseWorkspace(`apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-942-application-attack-sqli
+spec:
+  rules: |
+    SecRule ARGS "@detectSQLi" "id:942100,phase:2,block,msg:'SQL'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: custom-rules
+spec:
+  rules: |
+    SecRule ARGS "@rx evil" "id:1000001,phase:1,deny,msg:'custom'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: shop
+spec:
+  sources:
+    - name: request-942-application-attack-sqli
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: other
+spec:
+  sources:
+    - name: custom-rules
+`);
+  const state = {
+    ws,
+    view: { name: "overview" },
+    query: "",
+    folded: {},
+    clusterNamespace: "payments",
+    clusterWritable: true,
+    clusterEngines: [
+      { name: "shop", ruleset: "shop", targetType: "Gateway", targetName: "shop-gw", readiness: { ready: true, message: "" } },
+      { name: "other", ruleset: "other", targetType: "Gateway", targetName: "other-gw", readiness: { ready: false, message: "gateway missing" } },
+    ],
+    clusterEngine: { name: "shop", ruleset: "shop", targetType: "Gateway", targetName: "shop-gw" },
+    clusterReadiness: {},
+  };
+  const html = `${navHtml(state)}\n${viewHtml(state)}`;
+  assert.match(html, /data-fold="engine:shop" open/);
+  assert.match(html, /data-fold="engine:other"/);
+  assert.doesNotMatch(html, /data-fold="engine:other" open/);
+  assert.match(html, /data-fold="nav-engine:shop" open/);
+  assert.doesNotMatch(html, /data-fold="nav-engine:other" open/);
+  assert.match(html, /data-fold="purpose:shop:Attacks"/);
+  assert.doesNotMatch(html, /data-fold="purpose:shop:Attacks" open/);
+  assert.match(html, /data-fold="purpose:other:Your rules" open/);
+  assert.match(html, /Gateway shop-gw/);
+  assert.match(html, /gateway missing/);
+  assert.equal(navHtml(state).includes("Working on"), false);
+  const order = viewHtml({ ...state, view: { name: "order" } });
+  assert.match(order, /Engine shop runs rule set shop on Gateway shop-gw/);
+  assert.match(order, /Apply shop to Gateway shop-gw/);
+  assert.match(order, /Use this engine/);
+});
+
+test("the rule form keeps skip, a redirect target, and a pending score", () => {
+  const ws = parseWorkspace(`apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: custom-rules
+spec:
+  rules: |
+    SecRule ARGS "@rx evil" \\
+        "id:1,phase:2,redirect:'https://old.example',skip:1,setvar:tx.custom=1,msg:'hi'"
+`);
+  const doc = ws.docs[0];
+  const piece = doc.pieces.find((item) => item.type === "rule");
+  const html = viewHtml({
+    ws,
+    view: { name: "editor" },
+    query: "",
+    folded: {},
+    editor: {
+      docId: doc.id,
+      uid: piece.uid,
+      links: piece.links,
+      isNew: false,
+      seclang: false,
+      pendingTag: "draft-tag",
+      pendingScores: { "0": "tx.pending=1" },
+      folded: {},
+    },
+    replay: { method: "GET", path: "/", query: "", client: "", body: "", headers: [{ name: "", value: "" }], result: null },
+  });
+  assert.match(html, /data-bind="skip"[^>]*value="1"/);
+  assert.match(html, /data-bind="disruptiveValue"[^>]*value="https:\/\/old.example"/);
+  assert.match(html, /value="draft-tag"/);
+  assert.match(html, /tx.pending=1/);
+  assert.match(html, /data-setvar="0"/);
+  assert.match(html, /data-link="0"/);
 });

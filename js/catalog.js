@@ -249,6 +249,19 @@ export const PHASES = [
   ["5", "Logging", "Runs while the audit log is written. Cannot block."],
 ];
 
+export function operatorChoices(name) {
+  const current = String(name || "");
+  if (!current || OPERATORS.some((item) => item.name === current)) return OPERATORS;
+  return [...OPERATORS, { name: current, label: `Custom @${current}`, needsArg: true, hint: "This operator is passed through as written." }];
+}
+
+export function phaseChoices(current) {
+  const phase = String(current ?? "");
+  const pairs = [["", "Unset — keep the default action"], ...PHASES.map(([id, label, detail]) => [id, `${label} — ${detail}`])];
+  if (phase && !pairs.some(([id]) => id === phase)) pairs.push([phase, phase]);
+  return pairs;
+}
+
 export const OUTCOMES = [
   { id: "deny", label: "Block now", detail: "Stop the request and return an HTTP status. Use this for an exploit you are sure about." },
   { id: "block", label: "Add to the score", detail: "The Core Rule Set style. The request is blocked only if the total reaches the threshold." },
