@@ -57,7 +57,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rules-studio
-          image: quay.io/rhn_support_milang/rules-studio:v0.1.1
+          image: quay.io/rhn_support_milang/rules-studio:v0.0.2-ocp
           imagePullPolicy: Always
           ports:
             - name: http

@@ -5,9 +5,9 @@ Rule Studio is a no-build vanilla ESM UI in `rules-studio/` for authoring Coraza
 ## Run
 
 ```sh
-podman build -f Dockerfile -t quay.io/rhn_support_milang/rules-studio:v0.0.1
-podman push quay.io/rhn_support_milang/rules-studio:v0.0.1
-podman run -d --name rules-studio --rm --replace -p 8080:8080 quay.io/rhn_support_milang/rules-studio:v0.0.1
+podman build -f Dockerfile -t quay.io/rhn_support_milang/rules-studio:v0.0.2
+podman push quay.io/rhn_support_milang/rules-studio:v0.0.2
+podman run -d --name rules-studio --rm --replace -p 8080:8080 quay.io/rhn_support_milang/rules-studio:v0.0.2
 ```
 
 ## Layout
