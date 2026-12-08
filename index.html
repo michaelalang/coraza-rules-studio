@@ -44,6 +44,7 @@
                 </button>
                 <div class="studio-file-menu" id="file-menu" role="menu" hidden></div>
               </div>
+              <button class="pf-v6-c-button pf-m-secondary" type="button" id="cluster-open" data-action="cluster">Cluster</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="import">Import</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" id="export-btn" data-action="export">Export</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="create">New rule</button>
@@ -73,6 +74,60 @@
       <p class="pf-v6-c-alert__title" id="toast-text"></p>
     </div>
     <input id="file-input" type="file" hidden multiple accept=".yaml,.yml,.conf,text/yaml,text/plain" />
+    <dialog id="cluster-dialog" class="studio-dialog">
+      <form id="cluster-form" class="studio-dialog__panel">
+        <h2 class="pf-v6-c-title pf-m-xl">Connect to a cluster</h2>
+        <p id="cluster-status" class="studio-lede" role="alert">Use an API address and a bearer token, or a Kubernetes config.</p>
+        <div class="pf-v6-c-toggle-group" role="group" aria-label="How to sign in">
+          <div class="pf-v6-c-toggle-group__item">
+            <button class="pf-v6-c-toggle-group__button pf-m-selected" type="button" id="cluster-mode-token" data-action="cluster-mode" data-mode="token" aria-pressed="true"><span class="pf-v6-c-toggle-group__text">API endpoint and token</span></button>
+          </div>
+          <div class="pf-v6-c-toggle-group__item">
+            <button class="pf-v6-c-toggle-group__button" type="button" id="cluster-mode-kube" data-action="cluster-mode" data-mode="kubeconfig" aria-pressed="false"><span class="pf-v6-c-toggle-group__text">Kubernetes config</span></button>
+          </div>
+        </div>
+        <div id="cluster-token-panel" class="studio-stack">
+          <label class="studio-field">API server
+            <span class="pf-v6-c-form-control"><input id="cluster-server" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.example.com:6443" /></span>
+          </label>
+          <label class="studio-field">Bearer token
+            <span class="pf-v6-c-form-control"><input id="cluster-token" type="password" autocomplete="off" spellcheck="false" /></span>
+          </label>
+          <label class="studio-field">Namespace
+            <span class="pf-v6-c-form-control"><input id="cluster-namespace" list="cluster-namespace-list" autocomplete="off" spellcheck="false" placeholder="Blank uses the token namespace, or the only namespace" /></span>
+          </label>
+        </div>
+        <div id="cluster-kube-panel" class="studio-stack" hidden>
+          <label class="studio-field">Kubernetes config
+            <textarea id="cluster-kubeconfig" rows="8" spellcheck="false" placeholder="Paste a kubeconfig. Exec plugins and token files are not used."></textarea>
+          </label>
+          <label class="studio-field">Or choose a file
+            <input id="cluster-kube-file" type="file" accept=".yaml,.yml,.conf,text/yaml,text/plain" />
+          </label>
+          <label class="studio-field" id="cluster-context-label" hidden>Context
+            <span class="pf-v6-c-form-control"><select id="cluster-context"></select></span>
+          </label>
+          <label class="studio-field">Namespace
+            <span class="pf-v6-c-form-control"><input id="cluster-kube-namespace" list="cluster-namespace-list" autocomplete="off" spellcheck="false" placeholder="Defaults to the context namespace" /></span>
+          </label>
+        </div>
+        <label class="pf-v6-c-check" for="cluster-insecure">
+          <input class="pf-v6-c-check__input" id="cluster-insecure" type="checkbox" />
+          <span class="pf-v6-c-check__label">Skip TLS</span>
+          <span class="pf-v6-c-check__description">The API uses a self-signed or private certificate.</span>
+        </label>
+        <label class="studio-field" id="cluster-namespace-choice" hidden>Namespace
+          <span class="pf-v6-c-form-control"><select id="cluster-namespace-select"></select></span>
+        </label>
+        <datalist id="cluster-namespace-list"></datalist>
+        <div class="pf-v6-l-flex pf-m-space-items-sm">
+          <button class="pf-v6-c-button pf-m-primary" type="button" data-action="cluster-connect">Connect and load</button>
+          <button class="pf-v6-c-button pf-m-secondary" type="button" id="cluster-load" data-action="cluster-load" hidden>Reload</button>
+          <button class="pf-v6-c-button pf-m-link" type="button" id="cluster-disconnect" data-action="cluster-disconnect" hidden>Disconnect</button>
+          <button class="pf-v6-c-button pf-m-link" type="button" data-action="cluster-close">Close</button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="js/app.js"></script>
   </body>
 </html>

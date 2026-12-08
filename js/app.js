@@ -1,4 +1,7 @@
-import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, workspaceDirty } from "./cr.js";
+import { clusterNames, engineActionText, engineBindings, yamlFromClusterItems } from "./cluster.js";
+import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, specForDoc, workspaceDirty } from "./cr.js";
+import { canWrite, checkApi, listNamespaces, loadNamespaceItems, proxyAvailable, saveChanges } from "./k8s.js";
+import { connectionFromKubeconfig, connectionFromToken, kubeconfigContexts, namespaceFromToken } from "./kube.js";
 import { cloneAppliedRules, setEngineLearning } from "./learning.js";
 import { blankRow, builderFromLinks, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
@@ -29,10 +32,45 @@ const state = {
   },
   query: "",
   rulesetName: "",
+  folded: {},
 };
+
+const CLUSTER_KEY = "rule-studio-cluster-v1";
+let clusterConnection = null;
+let clusterNamespace = "";
+let clusterConnected = false;
+let clusterReadOnly = false;
+let clusterEngines = [];
+let clusterEngineName = "";
+let clusterFileId = "";
+let clusterBaseline = [];
+let clusterMode = "token";
+let clusterBusy = false;
+
+function clusterFileActive() {
+  return Boolean(clusterConnection && clusterFileId && state.fileId === clusterFileId);
+}
+
+function currentEngine() {
+  if (!clusterFileActive() || !clusterEngines.length) return null;
+  return clusterEngines.find((item) => item.name === clusterEngineName) || clusterEngines[0] || null;
+}
+
+function adoptEngine(name) {
+  if (!name || !clusterFileActive()) return;
+  const engine = clusterEngines.find((item) => item.name === name);
+  if (!engine) return;
+  clusterEngineName = engine.name;
+  if (engine.ruleset) state.rulesetName = engine.ruleset;
+}
 
 function selectedRuleSet() {
   const docs = state.ws?.docs || [];
+  const engine = currentEngine();
+  if (engine) {
+    if (!engine.ruleset) return null;
+    return docs.find((doc) => doc.kind === "RuleSet" && doc.name === engine.ruleset) || null;
+  }
   const wanted = state.rulesetName || "";
   if (wanted) {
     const match = docs.find((doc) => doc.kind === "RuleSet" && doc.name === wanted);
@@ -48,7 +86,12 @@ function activeRuleSetLists(name) {
 }
 
 function placeInActiveRuleSet(name) {
+  const engine = currentEngine();
   const ruleset = selectedRuleSet();
+  if (engine && !ruleset) {
+    toast(`${engine.name} has no rule set in this namespace.`);
+    return null;
+  }
   return placeInRuleSet(state.ws, name, { after: "base-rules", ruleset: ruleset?.name || "" });
 }
 
@@ -104,10 +147,37 @@ function persist() {
   }, 350);
 }
 
+function captureDrafts() {
+  if (state.editor) {
+    state.editor.folded = state.folded;
+    const tag = document.getElementById("tag-input");
+    if (tag) state.editor.pendingTag = tag.value;
+    if (document.querySelector("[data-custom-score]")) {
+      const scores = {};
+      document.querySelectorAll("[data-custom-score]").forEach((el) => {
+        scores[el.dataset.link || "0"] = el.value;
+      });
+      state.editor.pendingScores = scores;
+    }
+  }
+  if (state.builder) {
+    const tag = document.getElementById("builder-tag-input");
+    if (tag) state.builder.pendingTag = tag.value;
+  }
+}
+
 function render() {
+  captureDrafts();
   captureSeclang();
   captureException();
   captureData();
+  state.clusterEngines = clusterFileActive() ? clusterEngines : [];
+  state.clusterEngine = currentEngine();
+  state.clusterConnected = clusterConnected;
+  state.clusterNamespace = clusterNamespace;
+  state.clusterServer = clusterConnection?.server || "";
+  state.clusterReadOnly = clusterReadOnly;
+  if (state.editor) state.editor.folded = state.folded;
   state.mergeEntries = mergeEntries();
   state.rulesetName = selectedRuleSet()?.name || "";
   document.getElementById("nav").innerHTML = navHtml(state);
@@ -116,6 +186,7 @@ function render() {
   exp.classList.toggle("is-dirty", workspaceDirty(state.ws));
   exp.textContent = workspaceDirty(state.ws) ? "Export changes" : "Export";
   renderFileSwitcher();
+  renderClusterChrome();
   if (state.view.name === "incident" && !state.query) refreshIncident();
   if (state.view.name === "builder" && !state.query) refreshBuilder();
   if (state.view.name === "editor" && !state.query) refreshEditor();
@@ -303,6 +374,7 @@ function closeOpenFile(id) {
   if (!confirm(`Close ${fileLabel(file)}? This removes it from the list in this browser.`)) return;
   if (id === state.fileId) state.editor = null;
   state.files.splice(index, 1);
+  if (id === clusterFileId) clusterFileId = "";
   if (state.fileId !== id) {
     render();
     persist();
@@ -528,8 +600,37 @@ function commitEditorTag() {
   if (!input || !Array.isArray(tags)) return false;
   const added = pushTags(tags, input.value);
   if (String(input.value || "").trim()) input.value = "";
+  state.editor.pendingTag = "";
   if (added) state.editor.structuredDirty = true;
   return added;
+}
+
+function commitPendingScores() {
+  const ed = state.editor;
+  if (!ed?.links) return;
+  const before = JSON.stringify(ed.links);
+  document.querySelectorAll("#main [data-setvar]").forEach((el) => {
+    const link = ed.links[Number(el.dataset.link || 0)];
+    const index = Number(el.dataset.setvar);
+    if (!link?.actions?.setvars || index < 0 || index >= link.actions.setvars.length) return;
+    link.actions.setvars[index] = el.value.trim();
+  });
+  for (const link of ed.links) {
+    if (link.actions?.setvars) link.actions.setvars = link.actions.setvars.filter((item) => item !== "");
+  }
+  document.querySelectorAll("#main [data-custom-score]").forEach((el) => {
+    const value = el.value.trim();
+    if (!value.includes("=")) return;
+    const link = ed.links[Number(el.dataset.link || 0)];
+    if (!link?.actions) return;
+    link.actions.setvars.push(value);
+    el.value = "";
+  });
+  ed.pendingScores = {};
+  if (JSON.stringify(ed.links) !== before) {
+    ed.structuredDirty = true;
+    ed.error = "";
+  }
 }
 
 function commitBuilderTag() {
@@ -676,6 +777,7 @@ function linkAt(el) {
 }
 
 function assignBind(link, key, el) {
+  if (!link || !state.editor?.links) return;
   const before = JSON.stringify(state.editor.links);
   const value = el.type === "checkbox" ? el.checked : el.value;
   if (!link.actions) link.actions = emptyActions();
@@ -705,7 +807,16 @@ function assignBind(link, key, el) {
     case "audit": actions.audit = value; break;
     case "capture": actions.capture = value; break;
     case "multiMatch": actions.multiMatch = value; break;
+    case "skip": actions.skip = value.trim(); break;
     case "skipAfter": actions.skipAfter = value.trim(); break;
+    case "disruptiveValue": actions.disruptiveValue = value; break;
+    case "disruptive":
+      actions.disruptive = value;
+      if (value !== "redirect" && value !== "proxy") actions.disruptiveValue = "";
+      break;
+    case "tags":
+      actions.tags = value.split(/\n|,/).map((item) => item.trim()).filter(Boolean);
+      break;
     case "marker": link.marker = value; break;
     case "argsRaw": link.argsRaw = value; break;
     case "ctls":
@@ -727,6 +838,7 @@ function assignBind(link, key, el) {
 }
 
 function setOutcome(actions, id) {
+  actions.disruptiveValue = "";
   if (id === "log") {
     actions.disruptive = "pass";
     actions.log = "log";
@@ -968,6 +1080,7 @@ function saveEditor({ stay = false } = {}) {
   const ed = state.editor;
   if (!ed) return true;
   syncEditorFields();
+  commitPendingScores();
   captureSeclang();
   captureException();
   commitEditorTag();
@@ -1059,7 +1172,7 @@ function saveEditor({ stay = false } = {}) {
   ed.error = "";
   persist();
   if (!stay) {
-    toast("Saved in this workspace. Export the YAML to apply it.");
+    toast(clusterFileActive() && !clusterReadOnly ? "Saved in this workspace. Apply to update the cluster." : "Saved in this workspace. Export the YAML to apply it.");
     showSource(doc.id);
   }
   return true;
@@ -1188,11 +1301,20 @@ function onClick(event) {
     state.editor = null;
     state.query = "";
     document.getElementById("search").value = "";
+    if (el.dataset.engine) adoptEngine(el.dataset.engine);
     state.view = el.dataset.nav === "source" ? { name: "source", docId: el.dataset.id } : el.dataset.nav === "data" ? { name: "data", docId: el.dataset.id } : { name: el.dataset.nav };
     render();
     return;
   }
   const action = el.dataset.action;
+  if (action === "cluster" || action === "cluster-close" || action === "cluster-mode" || action === "cluster-connect" || action === "cluster-load" || action === "cluster-disconnect") {
+    handleClusterAction(action, el);
+    return;
+  }
+  if (action === "apply-cluster") {
+    applyCluster();
+    return;
+  }
   if (action === "home") {
     if (state.editor && editorDirty() && !confirm("Discard unsaved edits to this rule?")) return;
     if (!leaveIncident()) return;
@@ -1529,7 +1651,9 @@ function onClick(event) {
     return;
   }
   if (action === "outcome") {
-    setOutcome(state.editor.links[0].actions, el.dataset.outcome);
+    const link = state.editor.links[Number(el.dataset.link || 0)];
+    if (!link?.actions) return;
+    setOutcome(link.actions, el.dataset.outcome);
     state.editor.structuredDirty = true;
     render();
     return;
@@ -1619,7 +1743,8 @@ function onClick(event) {
     return;
   }
   if (action === "remove-score") {
-    state.editor.links[0].actions.setvars.splice(Number(el.dataset.index), 1);
+    const link = state.editor.links[Number(el.dataset.link || 0)];
+    link?.actions?.setvars?.splice(Number(el.dataset.index), 1);
     state.editor.structuredDirty = true;
     render();
     return;
@@ -1692,8 +1817,19 @@ function onClick(event) {
     mergeOpenFiles();
     return;
   }
+  if (action === "select-engine") {
+    adoptEngine(el.dataset.engine || "");
+    const engine = currentEngine();
+    if (engine && !engine.ruleset) toast(`${engine.name} has no rule set in this namespace.`);
+    storeClusterSession();
+    render();
+    return;
+  }
   if (action === "select-ruleset") {
-    state.rulesetName = el.dataset.name || "";
+    const name = el.dataset.name || "";
+    const engine = clusterEngines.find((item) => item.ruleset === name);
+    if (engine && clusterFileActive()) clusterEngineName = engine.name;
+    state.rulesetName = name;
     render();
     return;
   }
@@ -1750,7 +1886,13 @@ function onClick(event) {
     return;
   }
   if (action === "toggle-source") {
-    const ruleset = selectedRuleSet() || ensureRuleSet(state.ws);
+    if (el.dataset.engine) adoptEngine(el.dataset.engine);
+    let ruleset = selectedRuleSet();
+    if (!ruleset && currentEngine()) {
+      toast(`${currentEngine().name} has no rule set in this namespace.`);
+      return;
+    }
+    if (!ruleset) ruleset = ensureRuleSet(state.ws);
     const index = ruleset.sources.findIndex((item) => item.name === el.dataset.name);
     if (index >= 0) {
       ruleset.sources.splice(index, 1);
@@ -1779,6 +1921,22 @@ function onInput(event) {
     captureData();
     document.getElementById("export-btn").classList.toggle("is-dirty", true);
     document.getElementById("export-btn").textContent = "Export changes";
+    return;
+  }
+  if (el.dataset.setvar != null && state.editor?.links) {
+    const link = linkAt(el);
+    const index = Number(el.dataset.setvar);
+    if (link?.actions?.setvars && index >= 0 && index < link.actions.setvars.length) {
+      link.actions.setvars[index] = el.value;
+      state.editor.structuredDirty = true;
+      state.editor.error = "";
+      refreshEditor();
+    }
+    return;
+  }
+  if (el.dataset.customScore != null && state.editor) {
+    if (!state.editor.pendingScores) state.editor.pendingScores = {};
+    state.editor.pendingScores[el.dataset.link || "0"] = el.value;
     return;
   }
   if (el.dataset.bind && state.editor?.links) {
@@ -1906,7 +2064,9 @@ function onChange(event) {
     return;
   }
   if (el.dataset.action === "add-score" && el.value) {
-    state.editor.links[0].actions.setvars.push(el.value);
+    const link = state.editor.links[Number(el.dataset.link || 0)];
+    if (!link?.actions) return;
+    link.actions.setvars.push(el.value);
     state.editor.structuredDirty = true;
     render();
     return;
@@ -1957,14 +2117,13 @@ function onKeydown(event) {
     document.getElementById("builder-tag-input")?.focus();
     return;
   }
-  if (event.key === "Enter" && event.target.id === "custom-score") {
+  if (event.key === "Enter" && event.target.dataset?.customScore != null) {
     event.preventDefault();
-    const value = event.target.value.trim();
-    if (!value.includes("=")) return;
-    state.editor.links[0].actions.setvars.push(value);
-    state.editor.structuredDirty = true;
+    commitPendingScores();
     render();
+    return;
   }
+  if (event.key === "Escape" && document.getElementById("cluster-dialog")?.open) return;
   if (event.key === "Escape" && document.getElementById("file-menu") && !document.getElementById("file-menu").hidden) {
     closeFileMenu();
     return;
@@ -1993,7 +2152,24 @@ document.addEventListener("focusout", (event) => {
   const id = event.target?.id;
   if (id === "tag-input" && commitEditorTag()) refreshEditor();
   if (id === "builder-tag-input" && commitBuilderTag()) refreshBuilder();
+  const score = event.target;
+  if (score?.dataset?.customScore != null && score.isConnected && state.editor) {
+    const value = score.value.trim();
+    if (!value.includes("=")) return;
+    const link = state.editor.links[Number(score.dataset.link || 0)];
+    if (!link?.actions) return;
+    link.actions.setvars.push(value);
+    state.editor.structuredDirty = true;
+    score.value = "";
+    if (state.editor.pendingScores) state.editor.pendingScores[score.dataset.link || "0"] = "";
+    refreshEditor();
+  }
 });
+document.addEventListener("toggle", (event) => {
+  const el = event.target;
+  if (!(el instanceof HTMLDetailsElement) || !el.dataset.fold) return;
+  state.folded[el.dataset.fold] = !el.open;
+}, true);
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", async (event) => {
   event.preventDefault();
@@ -2003,6 +2179,409 @@ window.addEventListener("drop", async (event) => {
   for (const file of files) items.push({ name: file.name, text: await file.text() });
   loadTexts(items);
 });
+
+function escCluster(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function setClusterStatus(text, tone = "") {
+  const node = document.getElementById("cluster-status");
+  if (!node) return;
+  node.textContent = text;
+  node.classList.toggle("studio-cluster-error", tone === "error");
+}
+
+function renderClusterChrome() {
+  const open = document.getElementById("cluster-open");
+  if (open) open.textContent = clusterConnected && clusterNamespace ? clusterNamespace : "Cluster";
+  const apply = document.getElementById("apply-cluster");
+  if (apply) {
+    const show = clusterFileActive() && clusterConnected && !clusterReadOnly;
+    apply.hidden = !show;
+    if (show) apply.textContent = engineActionText(currentEngine(), clusterNamespace);
+  }
+  const load = document.getElementById("cluster-load");
+  const disconnect = document.getElementById("cluster-disconnect");
+  if (load) load.hidden = !clusterConnection;
+  if (disconnect) disconnect.hidden = !clusterConnection;
+}
+
+function storeClusterSession() {
+  if (!clusterConnection) return;
+  const slot = state.files.find((file) => file.id === clusterFileId);
+  try {
+    sessionStorage.setItem(CLUSTER_KEY, JSON.stringify({
+      server: clusterConnection.server,
+      token: clusterConnection.token || "",
+      username: clusterConnection.username || "",
+      password: clusterConnection.password || "",
+      cert: clusterConnection.cert || "",
+      key: clusterConnection.key || "",
+      ca: clusterConnection.ca || "",
+      insecure: Boolean(clusterConnection.insecure),
+      namespace: clusterNamespace,
+      label: clusterConnection.label || "",
+      engine: clusterEngineName,
+      engines: clusterEngines,
+      names: clusterBaseline,
+      readOnly: clusterReadOnly,
+      fileName: slot?.name || "",
+    }));
+  } catch {
+    // The tab refused to keep the sign-in. It still works until the tab closes.
+  }
+}
+
+function docIsDirty(doc) {
+  return Boolean(doc?.dirty || (doc.pieces || []).some((piece) => piece.dirty) || (doc.files || []).some((file) => file.dirty));
+}
+
+function changesFromWorkspace() {
+  const docs = (state.ws?.docs || []).filter((doc) => ["RuleSource", "RuleData", "RuleSet"].includes(doc.kind));
+  const updated = [];
+  for (const doc of docs) {
+    if (!docIsDirty(doc) || !doc.name) continue;
+    const spec = specForDoc(doc);
+    if (spec) updated.push({ kind: doc.kind, name: doc.name, spec });
+  }
+  const present = new Set(docs.filter((doc) => doc.name).map((doc) => `${doc.kind}/${doc.name}`));
+  const deleted = clusterBaseline
+    .filter((item) => item?.name && !present.has(`${item.kind}/${item.name}`))
+    .map((item) => ({ kind: item.kind, name: item.name, deleted: true }));
+  return { updated, deleted };
+}
+
+function setClusterMode(mode) {
+  clusterMode = mode === "kubeconfig" ? "kubeconfig" : "token";
+  const tokenPanel = document.getElementById("cluster-token-panel");
+  const kubePanel = document.getElementById("cluster-kube-panel");
+  if (tokenPanel) tokenPanel.hidden = clusterMode !== "token";
+  if (kubePanel) kubePanel.hidden = clusterMode !== "kubeconfig";
+  for (const [id, on] of [["cluster-mode-token", clusterMode === "token"], ["cluster-mode-kube", clusterMode === "kubeconfig"]]) {
+    const button = document.getElementById(id);
+    button?.classList.toggle("pf-m-selected", on);
+    button?.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+function openClusterDialog() {
+  const dialog = document.getElementById("cluster-dialog");
+  if (!dialog) return;
+  setClusterMode(clusterMode);
+  if (clusterConnected && clusterNamespace) {
+    setClusterStatus(clusterReadOnly ? `Signed in to ${clusterNamespace}. This token cannot update rule sources.` : `Signed in to ${clusterNamespace}.`);
+  } else if (clusterConnection) {
+    setClusterStatus("The saved sign-in could not be checked. Connect again to load rules.");
+  } else {
+    setClusterStatus("Use an API address and a bearer token, or a Kubernetes config.");
+  }
+  if (!dialog.open) dialog.showModal();
+}
+
+function fillNamespaceList(names) {
+  const list = document.getElementById("cluster-namespace-list");
+  if (!list) return;
+  list.innerHTML = (names || []).map((name) => `<option value="${escCluster(name)}"></option>`).join("");
+}
+
+function fillKubeContexts() {
+  const text = document.getElementById("cluster-kubeconfig")?.value || "";
+  const row = document.getElementById("cluster-context-label");
+  const select = document.getElementById("cluster-context");
+  if (!row || !select) return;
+  if (!text.trim()) {
+    row.hidden = true;
+    return;
+  }
+  const parsed = kubeconfigContexts(text);
+  if (parsed.error) {
+    row.hidden = true;
+    setClusterStatus(parsed.error);
+    return;
+  }
+  if (parsed.contexts.length < 2) {
+    row.hidden = true;
+    return;
+  }
+  row.hidden = false;
+  select.innerHTML = parsed.contexts.map((item) => `<option value="${escCluster(item.name)}">${escCluster(item.name)}${item.error ? ` — ${escCluster(item.error)}` : ""}</option>`).join("");
+  select.value = parsed.contexts.some((item) => item.name === parsed.current) ? parsed.current : parsed.contexts[0].name;
+}
+
+function clusterEditBlocked() {
+  if (state.editor && editorDirty()) return "Save or discard the open rule, then connect again.";
+  if (incidentStarted()) return "Save or discard the virtual patch, then connect again.";
+  if (builderStarted()) return "Save or discard the new rule, then connect again.";
+  return "";
+}
+
+function confirmOutsideDialog(message) {
+  const dialog = document.getElementById("cluster-dialog");
+  const reopen = Boolean(dialog?.open);
+  if (reopen) dialog.close();
+  const ok = confirm(message);
+  if (!ok && reopen) {
+    dialog.showModal();
+    setClusterStatus("Left the open file unchanged.", "error");
+  }
+  return ok;
+}
+
+function showNamespaceChoices(names) {
+  const row = document.getElementById("cluster-namespace-choice");
+  const select = document.getElementById("cluster-namespace-select");
+  if (!row || !select || names.length < 2) return;
+  const current = select.value;
+  select.innerHTML = `<option value="">Choose a namespace</option>${names.map((name) => `<option value="${escCluster(name)}">${escCluster(name)}</option>`).join("")}`;
+  if (names.includes(current)) select.value = current;
+  row.hidden = false;
+  select.focus();
+}
+
+function chosenNamespace() {
+  const typed = (clusterMode === "kubeconfig"
+    ? document.getElementById("cluster-kube-namespace")?.value
+    : document.getElementById("cluster-namespace")?.value) || "";
+  if (typed.trim()) return typed.trim();
+  const row = document.getElementById("cluster-namespace-choice");
+  const select = document.getElementById("cluster-namespace-select");
+  if (row && select && !row.hidden) return select.value.trim();
+  return "";
+}
+
+async function ensureNamespace(connection) {
+  if (connection.namespace) return connection.namespace;
+  const fromToken = namespaceFromToken(connection.token);
+  if (fromToken) return fromToken;
+  const names = await listNamespaces(connection);
+  fillNamespaceList(names);
+  if (names.length === 1) return names[0];
+  if (names.length > 1) {
+    showNamespaceChoices(names);
+    throw new Error("Choose a namespace, then connect again.");
+  }
+  throw new Error("Type the namespace. This account cannot list namespaces.");
+}
+
+function connectionFromDialog() {
+  if (clusterMode === "kubeconfig") {
+    const row = document.getElementById("cluster-context-label");
+    const context = row && !row.hidden ? (document.getElementById("cluster-context")?.value || "") : "";
+    const connection = connectionFromKubeconfig(document.getElementById("cluster-kubeconfig")?.value || "", context);
+    if (connection.error) return connection;
+    const override = chosenNamespace();
+    if (override) connection.namespace = override;
+    if (document.getElementById("cluster-insecure")?.checked) connection.insecure = true;
+    return connection;
+  }
+  return connectionFromToken({
+    server: document.getElementById("cluster-server")?.value || "",
+    token: document.getElementById("cluster-token")?.value || "",
+    namespace: chosenNamespace(),
+    insecure: Boolean(document.getElementById("cluster-insecure")?.checked),
+  });
+}
+
+async function loadClusterRules({ force = false } = {}) {
+  if (!clusterConnection || !clusterNamespace) throw new Error("Connect before loading rules.");
+  const items = await loadNamespaceItems(clusterConnection, clusterNamespace);
+  const engines = engineBindings(items).filter((item) => !clusterNamespace || item.namespace === clusterNamespace);
+  const names = clusterNames(items, clusterNamespace);
+  const yaml = yamlFromClusterItems(items, clusterNamespace);
+  const fileName = `${clusterNamespace}.yaml`;
+  let slot = state.files.find((file) => file.id === clusterFileId) || state.files.find((file) => file.name === fileName);
+  const blocked = !force && clusterEditBlocked();
+  if (blocked) {
+    setClusterStatus(blocked, "error");
+    return false;
+  }
+  if (slot && slot.id === state.fileId && state.ws && workspaceDirty(state.ws) && !force) {
+    if (!confirmOutsideDialog(`Replace ${fileName} with the rules from the cluster? Unsaved edits in this file will be lost.`)) return false;
+  }
+  if (slot && slot.id !== state.fileId && slot.yaml !== yaml && !force) {
+    if (!confirmOutsideDialog(`Replace the saved copy of ${fileName} with the rules from the cluster?`)) return false;
+  }
+  if (state.fileId && state.fileId !== slot?.id) {
+    rememberCurrent();
+  }
+  if (!slot) {
+    slot = { id: nextFileId(), name: fileName, yaml, view: { name: "overview" } };
+    state.files.push(slot);
+  }
+  slot.name = fileName;
+  slot.yaml = yaml;
+  clusterFileId = slot.id;
+  clusterEngines = engines;
+  clusterBaseline = names;
+  if (!clusterEngines.some((item) => item.name === clusterEngineName)) clusterEngineName = clusterEngines[0]?.name || "";
+  clusterConnected = true;
+  storeClusterSession();
+  activateFile(slot);
+  return true;
+}
+
+async function connectCluster() {
+  if (clusterBusy) return;
+  clusterBusy = true;
+  try {
+    setClusterStatus("Checking the Rule Studio server…");
+    if (!(await proxyAvailable())) {
+      setClusterStatus("This page is being served as static files. Start Rule Studio with node server/studio.mjs so it can reach the API server.", "error");
+      return;
+    }
+    const connection = connectionFromDialog();
+    if (connection.error) {
+      setClusterStatus(connection.error, "error");
+      return;
+    }
+    setClusterStatus("Contacting the API server…");
+    await checkApi(connection);
+    const namespace = await ensureNamespace(connection);
+    connection.namespace = namespace;
+    clusterConnection = connection;
+    clusterNamespace = namespace;
+    clusterReadOnly = !(await canWrite(connection, namespace));
+    storeClusterSession();
+    setClusterStatus(clusterReadOnly ? `Signed in to ${namespace}. This token cannot update rule sources. Loading rules…` : `Signed in to ${namespace}. Loading rules…`);
+    const loaded = await loadClusterRules();
+    if (loaded) {
+      document.getElementById("cluster-dialog")?.close();
+      toast(`Loaded ${namespace}.`);
+    }
+  } catch (error) {
+    const message = error?.message || "Could not connect.";
+    setClusterStatus(message, "error");
+    if (/Skip TLS|certificate/i.test(message)) document.getElementById("cluster-insecure")?.focus();
+  } finally {
+    clusterBusy = false;
+  }
+}
+
+async function reloadCluster() {
+  if (clusterBusy || !clusterConnection) return;
+  clusterBusy = true;
+  try {
+    setClusterStatus("Loading rules…");
+    await checkApi(clusterConnection);
+    clusterConnected = true;
+    if (!clusterNamespace) clusterNamespace = await ensureNamespace(clusterConnection);
+    clusterReadOnly = !(await canWrite(clusterConnection, clusterNamespace));
+    const loaded = await loadClusterRules();
+    if (loaded) {
+      document.getElementById("cluster-dialog")?.close();
+      toast(`Loaded ${clusterNamespace}.`);
+    }
+  } catch (error) {
+    clusterConnected = false;
+    setClusterStatus(error?.message || "Could not load the namespace.", "error");
+    render();
+  } finally {
+    clusterBusy = false;
+  }
+}
+
+function disconnectCluster() {
+  clusterConnection = null;
+  clusterConnected = false;
+  clusterReadOnly = false;
+  clusterEngines = [];
+  clusterEngineName = "";
+  clusterBaseline = [];
+  clusterNamespace = "";
+  clusterFileId = "";
+  try {
+    sessionStorage.removeItem(CLUSTER_KEY);
+  } catch {
+    // The tab already dropped the sign-in.
+  }
+  setClusterStatus("Disconnected. The open file stays in this browser.");
+  render();
+}
+
+async function applyCluster() {
+  if (clusterBusy || !clusterConnection || !clusterNamespace) return;
+  if (!clusterFileActive()) {
+    toast("Open the namespace file before applying.");
+    return;
+  }
+  if (clusterReadOnly) {
+    toast("This token cannot update rule sources.");
+    return;
+  }
+  captureData();
+  if (!commitEditing()) return;
+  rememberCurrent();
+  const changes = changesFromWorkspace();
+  if (!changes.updated.length && !changes.deleted.length) {
+    toast("Nothing to apply.");
+    return;
+  }
+  if (changes.deleted.length) {
+    const lines = changes.deleted.map((item) => `${item.kind} ${item.name}`).join("\n");
+    if (!confirm(`Remove these objects from ${clusterNamespace}?\n\n${lines}`)) return;
+  }
+  clusterBusy = true;
+  try {
+    await saveChanges(clusterConnection, clusterNamespace, [...changes.updated, ...changes.deleted]);
+    const label = engineActionText(currentEngine(), clusterNamespace);
+    await loadClusterRules({ force: true });
+    toast(label);
+  } catch (error) {
+    toast(error?.message || "Could not apply.");
+  } finally {
+    clusterBusy = false;
+  }
+}
+
+function handleClusterAction(action, el) {
+  if (action === "cluster") {
+    openClusterDialog();
+    return;
+  }
+  if (action === "cluster-close") {
+    document.getElementById("cluster-dialog")?.close();
+    return;
+  }
+  if (action === "cluster-mode") {
+    setClusterMode(el?.dataset.mode || "token");
+    return;
+  }
+  if (action === "cluster-connect") connectCluster();
+  if (action === "cluster-load") reloadCluster();
+  if (action === "cluster-disconnect") disconnectCluster();
+}
+
+async function restoreClusterSession() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(CLUSTER_KEY) || "null");
+  } catch {
+    saved = null;
+  }
+  if (!saved?.server) return;
+  const connection = connectionFromToken(saved);
+  if (connection.error) return;
+  clusterConnection = connection;
+  clusterNamespace = saved.namespace || connection.namespace || "";
+  clusterEngineName = saved.engine || "";
+  clusterReadOnly = Boolean(saved.readOnly);
+  clusterEngines = Array.isArray(saved.engines) ? saved.engines : [];
+  clusterBaseline = Array.isArray(saved.names) ? saved.names : [];
+  const slot = saved.fileName ? state.files.find((file) => file.name === saved.fileName) : null;
+  if (slot) clusterFileId = slot.id;
+  if (!(await proxyAvailable())) {
+    clusterConnected = false;
+    render();
+    return;
+  }
+  try {
+    await checkApi(connection);
+    clusterConnected = true;
+  } catch {
+    clusterConnected = false;
+  }
+  render();
+}
 
 function mergeOpenFiles() {
   closeFileMenu();
@@ -2054,5 +2633,21 @@ try {
   localStorage.removeItem(STORE);
 }
 
+document.getElementById("cluster-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  connectCluster();
+});
+document.getElementById("cluster-kubeconfig")?.addEventListener("input", fillKubeContexts);
+document.getElementById("cluster-kube-file")?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  const box = document.getElementById("cluster-kubeconfig");
+  if (box) box.value = await file.text();
+  setClusterMode("kubeconfig");
+  fillKubeContexts();
+});
+
 render();
+restoreClusterSession();
 if (state.ws) toast("Restored your last session.");

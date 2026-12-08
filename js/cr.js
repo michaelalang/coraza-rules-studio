@@ -435,6 +435,21 @@ export function emitDoc(doc) {
   return doc.originalText || "";
 }
 
+export function specForDoc(doc) {
+  if (doc?.kind === "RuleSource") return { rules: rulesTextFromPieces(doc.pieces || []) };
+  if (doc?.kind === "RuleSet") {
+    const spec = { sources: (doc.sources || []).map((item) => ({ name: item.name })) };
+    if (doc.data?.length) spec.data = doc.data.map((item) => ({ name: item.name }));
+    return spec;
+  }
+  if (doc?.kind === "RuleData") {
+    const files = {};
+    for (const file of doc.files || []) files[file.name] = file.dirty && file.generated != null ? file.generated : file.text;
+    return { files };
+  }
+  return null;
+}
+
 export function fileSourceOrder(ws) {
   const names = [];
   const seen = new Set();
