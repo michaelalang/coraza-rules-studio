@@ -154,9 +154,14 @@ function sourcesInOrder(state, names) {
   return ordered;
 }
 
+const PURPOSE_ORDER = ["Engine configuration", "Setup", "Protocol", "Attacks", "Decisions", "Responses", "Your rules"];
+const BASE_SOURCE_ORDER = ["base-rules", "request-901-initialization", "request-905-common-exceptions"];
+
 function chapterOf(doc) {
   const chapter = sourceMeta(doc.name).chapter;
-  return chapter === "Data" || chapter === "Assembly" ? "Your rules" : chapter;
+  if (chapter === "Foundation") return "Engine configuration";
+  if (chapter === "Data" || chapter === "Assembly") return "Your rules";
+  return chapter;
 }
 
 function groupByPurpose(docs) {
@@ -166,7 +171,61 @@ function groupByPurpose(docs) {
     if (!groups.has(chapter)) groups.set(chapter, []);
     groups.get(chapter).push(doc);
   }
-  return groups;
+  const base = groups.get("Engine configuration");
+  if (base) {
+    base.sort((a, b) => {
+      const left = BASE_SOURCE_ORDER.indexOf(a.name);
+      const right = BASE_SOURCE_ORDER.indexOf(b.name);
+      return (left < 0 ? BASE_SOURCE_ORDER.length : left) - (right < 0 ? BASE_SOURCE_ORDER.length : right);
+    });
+  }
+  const ordered = new Map();
+  for (const chapter of PURPOSE_ORDER) {
+    if (groups.has(chapter)) ordered.set(chapter, groups.get(chapter));
+  }
+  for (const [chapter, group] of groups) {
+    if (!ordered.has(chapter)) ordered.set(chapter, group);
+  }
+  return ordered;
+}
+
+function engineModeIcon(mode) {
+  const value = String(mode || "").trim().replace(/^["']|["']$/g, "");
+  if (value === "On") return `<span class="studio-engine-state studio-engine-state--on" title="Enforcing" role="img" aria-label="Enforcing"><i class="fas fa-shield-alt" aria-hidden="true"></i></span>`;
+  if (value === "DetectionOnly") return `<span class="studio-engine-state studio-engine-state--watch" title="Detection only" role="img" aria-label="Detection only"><i class="fas fa-eye" aria-hidden="true"></i></span>`;
+  if (value === "Off") return `<span class="studio-engine-state studio-engine-state--off" title="Off" role="img" aria-label="Off"><i class="fas fa-power-off" aria-hidden="true"></i></span>`;
+  return "";
+}
+
+function directiveMode(docs) {
+  let mode = "";
+  for (const doc of docs || []) {
+    for (const piece of doc.pieces || []) {
+      const link = piece.links?.[0];
+      if (piece.type === "rule" && link?.kind === "config" && link.directive === "SecRuleEngine") {
+        mode = link.argsRaw;
+      }
+    }
+  }
+  return mode;
+}
+
+function rulesetNamed(state, engineName) {
+  if (engineName) {
+    const engine = (state.clusterEngines || []).find((item) => item.name === engineName);
+    if (!engine?.ruleset) return null;
+    return (state.ws?.docs || []).find((doc) => doc.kind === "RuleSet" && doc.name === engine.ruleset) || null;
+  }
+  return rulesetFor(state);
+}
+
+function activeMode(state, engineName, docs) {
+  const ruleset = rulesetNamed(state, engineName);
+  if (ruleset) {
+    const mode = engineEnforcement(state.ws, ruleset).mode;
+    if (mode && mode !== "unset") return mode;
+  }
+  return directiveMode(docs);
 }
 
 function ruleSetNames(state) {
@@ -183,7 +242,7 @@ function enforcementBar(state) {
       const on = engine.name === current?.name;
       const place = enginePlace(engine);
       const ready = engine.readiness?.ready === false ? ` · not ready` : "";
-      return `<button class="pf-v6-c-button ${on ? "pf-m-primary" : "pf-m-secondary"} studio-engine${on ? " is-current" : ""}" type="button" data-action="select-engine" data-engine="${esc(engine.name)}" aria-pressed="${on ? "true" : "false"}"><span class="studio-engine__name">${on ? "Working on " : ""}${esc(engine.name)}</span><span class="studio-engine__meta">${esc(place.gateway)}${ready}</span><span class="studio-engine__meta">Rule set ${esc(place.ruleset)}</span></button>`;
+      return `<button class="pf-v6-c-button ${on ? "pf-m-primary" : "pf-m-secondary"} studio-engine${on ? " is-current" : ""}" type="button" data-action="select-engine" data-engine="${esc(engine.name)}" aria-pressed="${on ? "true" : "false"}"><span class="studio-engine__name">${on ? "Working on " : ""}${esc(engine.name)}${engineModeIcon(activeMode(state, engine.name, []))}</span><span class="studio-engine__meta">${esc(place.gateway)}${ready}</span><span class="studio-engine__meta">Rule set ${esc(place.ruleset)}</span></button>`;
     }).join("")}</div>`
     : "";
   const ruleset = rulesetFor(state);
@@ -194,7 +253,7 @@ function enforcementBar(state) {
     ? `<div class="studio-mode__choices" role="group" aria-label="Choose the rule set you are working on">${sets.map((doc) => {
       const on = doc.name === ruleset.name;
       const mode = engineEnforcement(state.ws, doc);
-      return `<button class="pf-v6-c-button ${on ? "pf-m-primary" : "pf-m-secondary"} studio-engine${on ? " is-current" : ""}" type="button" data-action="select-ruleset" data-name="${esc(doc.name)}" aria-pressed="${on ? "true" : "false"}"><span class="studio-engine__name">${on ? "Working on " : ""}${esc(doc.name)}</span><span class="studio-engine__meta">${mode.learning ? "Learning · log only" : "Sharp · block and drop"}</span></button>`;
+      return `<button class="pf-v6-c-button ${on ? "pf-m-primary" : "pf-m-secondary"} studio-engine${on ? " is-current" : ""}" type="button" data-action="select-ruleset" data-name="${esc(doc.name)}" aria-pressed="${on ? "true" : "false"}"><span class="studio-engine__name">${on ? "Working on " : ""}${esc(doc.name)}${engineModeIcon(mode.mode)}</span><span class="studio-engine__meta">${mode.learning ? "Learning · log only" : "Sharp · block and drop"}</span></button>`;
     }).join("")}</div>`
     : "";
   const toggle = info
@@ -210,7 +269,7 @@ function enforcementBar(state) {
       : `${esc(ruleset.name)} is sharp. Block and drop are enforced. Learn logs matches and keeps those actions until you set sharp again.`;
   const label = current ? (info?.learning ? "Learning" : "Engine") : (info?.learning ? "Learning" : "Sharp");
   const actions = info ? `<div class="pf-v6-l-flex pf-m-space-items-sm">${toggle}${button("pf-m-secondary", `data-action="clone-ruleset"`, cloneLabel)}</div>` : "";
-  return `<section class="studio-mode" aria-label="Enforcement"><p class="studio-mode__label">${label}</p>${status ? `<p class="studio-mode__status">${status}</p>` : ""}${engineChoices}${choices}${actions}</section>`;
+  return `<section class="studio-mode" aria-label="Enforcement"><p class="studio-mode__label">${label}${engineModeIcon(info?.mode)}</p>${status ? `<p class="studio-mode__status">${status}</p>` : ""}${engineChoices}${choices}${actions}</section>`;
 }
 
 function runsChip(names, sourceName) {
@@ -261,11 +320,12 @@ function navSources(state, docs, listed, engineName) {
       const meta = sourceMeta(doc.name);
       const count = ruleCount(doc);
       const current = onSource === doc.id && (!engineName || selectedEngine(state)?.name === engineName);
-      return navButton(current, `data-nav="source" data-id="${esc(doc.id)}"${engineAttr}`, esc(meta.title), navCount(countRoles(doc)), doc.dirty, Boolean(listed && !listed.has(doc.name)), count > 1 ? `${count} rules in one source` : "");
+      return navButton(current, `data-nav="source" data-id="${esc(doc.id)}"${engineAttr}`, `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}`, navCount(countRoles(doc)), doc.dirty, Boolean(listed && !listed.has(doc.name)), count > 1 ? `${count} rules in one source` : "");
     }).join("");
     const key = engineName ? `nav:${engineName}:${chapter}` : `nav:${chapter}`;
-    const open = groupOpen(state, key, chapter === "Your rules" || group.some((doc) => doc.id === onSource));
-    html += folder(state, key, open, `<span class="pf-v6-c-nav__section-title">${esc(chapter)}</span><span class="pf-v6-c-badge pf-m-read">${group.length}</span>`, `<ul class="pf-v6-c-nav__list" role="list">${items}</ul>`, "studio-fold--nav");
+    const open = groupOpen(state, key, chapter === "Engine configuration" || chapter === "Your rules" || group.some((doc) => doc.id === onSource));
+    const modeIcon = chapter === "Engine configuration" ? engineModeIcon(activeMode(state, engineName, group)) : "";
+    html += folder(state, key, open, `<span class="pf-v6-c-nav__section-title">${esc(chapter)}${modeIcon}</span><span class="pf-v6-c-badge pf-m-read">${group.length}</span>`, `<ul class="pf-v6-c-nav__list" role="list">${items}</ul>`, "studio-fold--nav");
   }
   return html;
 }
@@ -394,7 +454,7 @@ function overviewHtml(state) {
     const count = ruleCount(doc);
     const bundled = count > 1 ? chip(`${count} rules, one source`, "score") : "";
     const status = names ? `<div class="pf-v6-l-flex pf-m-space-items-sm">${runsChip(names, doc.name)}${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(countRoles(doc)))}</span></div>` : `<div class="pf-v6-l-flex pf-m-space-items-sm">${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(countRoles(doc)))}</span></div>`;
-    const body = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(meta.title)}</h3></div><div class="pf-v6-c-card__body studio-stack"><p>${esc(meta.blurb)}</p>${status}</div>`;
+    const body = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}</h3></div><div class="pf-v6-c-card__body studio-stack"><p>${esc(meta.blurb)}</p>${status}</div>`;
     const engineAttr = engineName ? ` data-engine="${esc(engineName)}"` : "";
     if (!names) return `<button class="pf-v6-c-card pf-m-clickable studio-card" type="button" data-nav="source" data-id="${esc(doc.id)}"${engineAttr}>${body}</button>`;
     return `<article class="pf-v6-c-card studio-card${mark}"><button class="studio-card-open" type="button" data-nav="source" data-id="${esc(doc.id)}"${engineAttr}>${body}</button><div class="studio-card-actions">${runsButton(names, doc.name, count, engineName)}</div></article>`;
@@ -405,7 +465,8 @@ function overviewHtml(state) {
       if (chapter === "Assembly" || chapter === "Data") continue;
       const key = `${prefix}:${chapter}`;
       const cards = `<div class="pf-v6-l-gallery pf-m-gutter">${group.map((doc) => sourceCard(doc, names, engineName)).join("")}</div>`;
-      html += folder(state, key, chapter === "Your rules", `<span class="studio-fold__title">${esc(chapter)}</span><span class="pf-v6-c-badge pf-m-read">${group.length}</span>`, cards);
+      const modeIcon = chapter === "Engine configuration" ? engineModeIcon(activeMode(state, engineName, group)) : "";
+      html += folder(state, key, chapter === "Engine configuration" || chapter === "Your rules", `<span class="studio-fold__title">${esc(chapter)}${modeIcon}</span><span class="pf-v6-c-badge pf-m-read">${group.length}</span>`, cards);
     }
     return html;
   };
@@ -442,7 +503,7 @@ function overviewHtml(state) {
     ${pageHead(esc(ruleset ? ruleset.name : "Workspace"), "What these rules do", lede)}
     <div class="pf-v6-l-grid pf-m-gutter pf-m-all-6-col-on-sm pf-m-all-3-col-on-lg">${stat(insights.signals, "protection rules")}${stat(insights.sources, "rule sources")}${stat(insights.exceptions, "exceptions")}${stat(insights.files, "phrase lists")}</div>
     ${steps}
-    <div class="pf-v6-l-gallery pf-m-gutter">${callout("Block a header, cookie, or parameter", "Pick the place, type the name, and type the value. Studio writes the rule. A path, a method, or the client address works the same way.", button("pf-m-primary", `data-action="create"`, "Create a rule"))}${callout("Respond to an attack the rule set does not know yet", "Name the header and the value, such as Accept-Encoding equals br. Studio writes a virtual patch, keeps it in its own source, and places it just after engine setup.", button("pf-m-primary", `data-action="incident"`, "Write a virtual patch"))}</div>
+    <div class="pf-v6-l-gallery pf-m-gutter">${callout("Block a header, cookie, or parameter", "Pick the place, type the name, and type the value. Studio writes the rule. A path, a method, or the client address works the same way.", button("pf-m-primary", `data-action="create"`, "Create a rule"))}${callout("Respond to an attack the rule set does not know yet", "Name the header and the value, such as Accept-Encoding equals br. Studio writes a virtual patch, keeps it in its own source, and places it below the engine configuration.", button("pf-m-primary", `data-action="incident"`, "Write a virtual patch"))}</div>
     ${ownedHtml(state)}
     ${grouped}
   </div>`;
@@ -504,7 +565,7 @@ function sourceHtml(state) {
     ? `<div class="pf-v6-c-alert pf-m-info" aria-label="Upstream rules"><p class="pf-v6-c-alert__title">This file is upstream Core Rule Set text. A rule added here is exported inside that text. A virtual patch stays in its own source and is easier to remove once the upstream rules cover the same attack.</p><div class="pf-v6-c-alert__action">${button("pf-m-link", `data-action="incident"`, "Write a virtual patch")}</div></div>`
     : isStudioRule(doc.name) ? hint("Delete removes a rule from the export. Deleting the last rule in a virtual patch also removes that patch from the rule set.") : "";
   return `<div class="studio-page">
-    ${pageHead(esc(meta.chapter), esc(meta.title), esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
+    ${pageHead(esc(meta.chapter === "Foundation" ? "Engine configuration" : meta.chapter), `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}`, esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
     ${bundled ? `<section class="studio-bundle${listed ? (listed.has(doc.name) ? " studio-in" : " studio-out") : ""}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h2 class="pf-v6-c-title pf-m-xl">${esc(meta.title)}</h2><p>${esc(bundleCopy(doc))}${listed ? (listed.has(doc.name) ? " Both run." : " Neither runs until you add the source.") : ""}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${listed ? `${runsChip(listed, doc.name)}${runsButton(listed, doc.name, count)}` : chip(`${count} rules, one source`, "score")}</div></header>${body}</section>` : body}
   </div>`;
 }
@@ -635,7 +696,8 @@ function ruleCard(piece, doc, names = null, place = {}) {
   const kind = tags.includes("virtual-patch") || doc?.name?.startsWith("virtual-patch-") ? "Virtual patch" : "Custom rule";
   const pills = pillsFor(link).map((pill) => chip(pill.text, pill.tone)).join("");
   const id = link.actions?.id ? `#${link.actions.id}` : link.directive;
-  const heading = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(title)}</h3><span class="pf-v6-c-badge pf-m-read">${esc(id)}</span></div>`;
+  const modeIcon = link.directive === "SecRuleEngine" ? engineModeIcon(link.argsRaw) : "";
+  const heading = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(title)}${modeIcon}</h3><span class="pf-v6-c-badge pf-m-read">${esc(id)}</span></div>`;
   const bundled = Boolean(place.bundle && place.total > 1);
   const member = bundled
     ? chip(`${place.index} of ${place.total} in this source`, "score")
@@ -753,7 +815,7 @@ function editorHtml(state) {
       <div class="studio-stack">${button("pf-m-link", `data-action="back"`, `Back to ${esc(meta.title || "source")}`)}<p class="studio-kicker">${esc(meta.title || "")}${link.actions?.id ? ` · ${esc(link.actions.id)}` : ""}</p></div>
       <div class="pf-v6-l-flex pf-m-space-items-sm">
         ${!ed.isNew && doc && (kind === "rule" || kind === "action") && ruleCount(doc) > 1 ? moveControl(doc, { uid: ed.uid }, otherSources(state.ws, doc), true) : ""}
-        ${ed.isNew ? "" : button("pf-m-secondary", `data-action="duplicate"`, "Copy to custom rules")}
+        ${ed.isNew ? "" : button("pf-m-secondary", `data-action="duplicate"`, "Copy to a new source")}
         ${kind === "rule" || kind === "action" ? button("pf-m-secondary", `data-action="download-editor"`, "Download YAML") : ""}
         ${ed.isNew ? "" : button("pf-m-danger", `data-action="delete-rule"`, "Remove")}
         ${button("pf-m-primary", `data-action="save"`, "Save rule")}
@@ -761,7 +823,7 @@ function editorHtml(state) {
     </div>
     <div class="studio-editor">
       <div class="studio-stack">
-        ${kind === "rule" || kind === "action" ? formGroup("Message people will see in the audit log", input(`data-bind="msg" aria-label="Message people will see in the audit log" placeholder="What does this rule catch?" value="${esc(link.actions.msg)}"`)) : `<h1 class="pf-v6-c-title pf-m-2xl">${esc(titleFor({ links: ed.links }))}</h1>`}
+        ${kind === "rule" || kind === "action" ? formGroup(ed.isNew ? "Name" : "Message people will see in the audit log", input(`data-bind="msg" aria-label="${ed.isNew ? "Name" : "Message people will see in the audit log"}" placeholder="${ed.isNew ? "Name this rule" : "What does this rule catch?"}" value="${esc(link.actions.msg)}"`)) : `<h1 class="pf-v6-c-title pf-m-2xl">${esc(titleFor({ links: ed.links }))}${engineModeIcon(link.directive === "SecRuleEngine" ? link.argsRaw : "")}</h1>`}
         <p class="studio-sentence" id="live-sentence">${esc(sentence)}</p>
         <p class="pf-v6-c-helper-text" id="score-notes">${esc(scores.join(" "))}</p>
         ${errorLine("editor-error", ed.error)}
@@ -896,7 +958,7 @@ function conditionBlock(ed) {
 
 function configForm(link) {
   if (link.directive === "SecRuleEngine") {
-    return block(esc(CONFIG_TITLES.SecRuleEngine), choiceGrid([["On", "Enforce", "Matches can block."], ["DetectionOnly", "Watch", "Matches are logged and allowed."], ["Off", "Off", "Rules are not evaluated."]].map(([id, label, detail]) => choice(link.argsRaw === id, `data-action="engine" data-value="${id}"`, label, detail))));
+    return block(esc(CONFIG_TITLES.SecRuleEngine), choiceGrid([["On", "Enforce", "Matches can block."], ["DetectionOnly", "Watch", "Matches are logged and allowed."], ["Off", "Off", "Rules are not evaluated."]].map(([id, label, detail]) => choice(link.argsRaw === id, `data-action="engine" data-value="${id}"`, `${engineModeIcon(id)}${label}`, detail))));
   }
   if (/Access$/.test(link.directive) || /LimitAction$/.test(link.directive)) {
     return block(esc(CONFIG_TITLES[link.directive] || link.directive), formGroup("Value", input(`data-bind="argsRaw" value="${esc(link.argsRaw)}"`)));
@@ -948,14 +1010,14 @@ function builderHtml(state) {
   const canDelete = Boolean(saved && isStudioRule(doc.name, saved.links?.[0]?.actions?.tags || []));
   const examples = `<div class="pf-v6-l-flex pf-m-space-items-sm">${BUILDER_EXAMPLES.map((item) => button("pf-m-secondary", `data-action="builder-example" data-example="${esc(item.id)}"`, esc(item.label))).join("")}</div>`;
   return `<div class="studio-page">
-    ${pageHead(meta ? esc(meta.title) : "Custom rules", form.isNew ? "Match a value and block it" : "Edit this match", "Choose the place the way you would describe it. A header named User-Agent equals curl. Add Content-Encoding and Accept-Encoding when the same value can be in more than one header. Every line has to match.", button("pf-m-link", `data-action="back"`, "Back"))}
+    ${pageHead(meta ? esc(meta.title) : "New rule", form.isNew ? "Match a value and block it" : "Edit this match", "Choose the place the way you would describe it. A header named User-Agent equals curl. Add Content-Encoding and Accept-Encoding when the same value can be in more than one header. Every line has to match.", button("pf-m-link", `data-action="back"`, "Back"))}
     <div class="studio-editor">
       <div class="studio-stack">
         <p class="studio-sentence" id="builder-sentence">${esc(builderSentence(form))}</p>
         ${examples}
         <div class="studio-stack">${rows}</div>
         ${button("pf-m-secondary", `data-action="add-match"`, "Add another condition")}
-        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${tagEditor(builderTags(form), "builder-tag-input", "remove-builder-tag", "add-builder-tag", form.pendingTag || "")}${formGroup("Log message, if you want one", input(`data-build="message" value="${esc(form.message)}" placeholder="Shown in the audit log. Leave blank to describe the match."`))}`)}
+        ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${tagEditor(builderTags(form), "builder-tag-input", "remove-builder-tag", "add-builder-tag", form.pendingTag || "")}${formGroup("Name", input(`data-build="message" value="${esc(form.message)}" placeholder="Name this rule" aria-label="Name" autocomplete="off"`))}`)}
         ${errorLine("builder-error", form.error)}
         <div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="save-builder"`, form.isNew ? "Create rule" : "Save rule")}${button("pf-m-secondary", `data-action="download-builder"`, "Download YAML")}${button("pf-m-secondary", `data-action="builder-advanced"`, "Open the full editor")}${canDelete ? button("pf-m-danger", `data-action="delete-owned" data-doc="${esc(doc.id)}" data-id="${esc(form.uid)}"`, "Delete rule") : ""}</div>
         ${hint("The full editor is for transforms, anomaly points, and rules that are already more than a match.")}
@@ -973,7 +1035,7 @@ function composeHtml(state) {
   const doc = state.view.docId ? findDoc(state.ws, state.view.docId) : null;
   const meta = doc ? sourceMeta(doc.name) : null;
   const cards = RECIPES.map((recipe) => `<button class="pf-v6-c-card pf-m-clickable studio-card" type="button" data-action="recipe" data-recipe="${esc(recipe.id)}"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">${esc(recipe.title)}</h2></div><div class="pf-v6-c-card__body"><p>${esc(recipe.detail)}</p></div></button>`).join("");
-  return `<div class="studio-page">${pageHead(meta ? esc(meta.title) : "Custom rules", "What kind of rule?", "Pick a starting point. You can change every field before it is saved.")}<div class="pf-v6-l-gallery pf-m-gutter">${cards}</div></div>`;
+  return `<div class="studio-page">${pageHead(meta ? esc(meta.title) : "New rule", "What kind of rule?", "Pick a starting point. You can change every field before it is saved.")}<div class="pf-v6-l-gallery pf-m-gutter">${cards}</div></div>`;
 }
 
 function incidentHtml(state) {
@@ -1014,7 +1076,7 @@ function incidentHtml(state) {
   const valueMatch = `<div class="studio-stack">${fieldRows}${button("pf-m-link pf-m-inline", `data-action="add-field"`, "Add another header, cookie, or parameter")}</div>${hint("Each line is one field and the value to block. Add Accept-Encoding and Content-Encoding when either header can carry br.")}`;
   const payloadMatch = `<div class="studio-targets">${placeChips}</div>${choiceGrid([["phrases", "Exact snippets", "Each snippet is escaped and joined into one pattern."], ["regex", "A regular expression", "For a signature you already wrote."], ["sqli", "Looks like SQL injection", "No value to type."], ["xss", "Looks like scripting", "No value to type."]].map(([id, label, detail]) => choice(form.mode === id, `data-action="incident-mode" data-mode="${id}"`, label, detail)))}${form.mode === "regex" ? formGroup("Regular expression", area(`data-incident="regex" rows="4" spellcheck="false" class="studio-mono"`, esc(form.regex))) : ""}${form.mode === "phrases" ? `<div id="phrases" class="studio-stack">${form.phrases.map((phrase, index) => formGroup(`Snippet ${index + 1}`, input(`data-phrase="${index}" value="${esc(phrase)}"`))).join("")}</div>${button("pf-m-secondary", `data-action="add-phrase"`, "Add another snippet")}${check(`data-incident="ignoreCase" ${form.ignoreCase ? "checked" : ""}`, "Ignore letter case")}` : ""}`;
   return `<div class="studio-page">
-    ${pageHead("Virtual patch", "Stop an attack the current rules miss", "Name the attack, then say which header, cookie, or parameter has the bad value. For brotli, the Accept-Encoding header equals br. Studio writes the rule and places it just after engine setup.", button("pf-m-link", `data-action="back"`, "Back"))}
+    ${pageHead("Virtual patch", "Stop an attack the current rules miss", "Name the attack, then say which header, cookie, or parameter has the bad value. For brotli, the Accept-Encoding header equals br. Studio writes the rule and places it below the engine configuration.", button("pf-m-link", `data-action="back"`, "Back"))}
     <div class="studio-editor">
       <div class="studio-stack">
         <p class="studio-sentence" id="incident-sentence">${esc(incidentSentence(form))}</p>
@@ -1068,7 +1130,7 @@ function orderHtml(state) {
     return button("pf-m-secondary", `data-action="add-source" data-name="${esc(doc.name)}"`, esc(label));
   }).join("");
   const data = ruleset.data.map((item) => `<code>${esc(item.name)}</code>`).join(", ");
-  return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A virtual patch is placed near the top so it runs early.")}
+  return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A rule you add is placed below the engine configuration so it runs after setup.")}
     ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>
     ${extras ? `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Not in the rule set</h2>${hint("These sources are in the file but the operator will not compile them until they are listed.")}<div class="pf-v6-l-flex pf-m-space-items-sm">${extras}</div></section>` : ""}

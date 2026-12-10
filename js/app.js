@@ -1,5 +1,5 @@
 import { clusterNames, engineActionText, engineBindings, yamlFromClusterItems } from "./cluster.js";
-import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, specForDoc, workspaceDirty } from "./cr.js";
+import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, specForDoc, uniqueSourceName, workspaceDirty } from "./cr.js";
 import { canWrite, checkApi, listNamespaces, loadNamespaceItems, proxyAvailable, saveChanges } from "./k8s.js";
 import { connectionFromKubeconfig, connectionFromToken, kubeconfigContexts, namespaceFromToken } from "./kube.js";
 import { cloneAppliedRules, setEngineLearning } from "./learning.js";
@@ -8,7 +8,7 @@ import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPrevie
 import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
 import { cloneLinks, emptyActions, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
-import { isStudioRule, sourceMeta } from "./catalog.js";
+import { isBaseConfiguration, isStudioRule, sourceMeta } from "./catalog.js";
 import { navHtml, viewHtml } from "./views.js";
 
 const state = {
@@ -92,7 +92,7 @@ function placeInActiveRuleSet(name) {
     toast(`${engine.name} has no rule set in this namespace.`);
     return null;
   }
-  return placeInRuleSet(state.ws, name, { after: "base-rules", ruleset: ruleset?.name || "" });
+  return placeInRuleSet(state.ws, name, { ruleset: ruleset?.name || "" });
 }
 
 const STORE = "rule-studio-v1";
@@ -977,6 +977,11 @@ function saveBuilder({ stay = false } = {}) {
     if (!stay) showSource(form.docId);
     return true;
   }
+  if (creating && !(form.message || "").trim()) {
+    form.error = "Name this rule.";
+    refreshBuilder();
+    return false;
+  }
   const built = linksFromBuilder(form, form.ruleId || suggestId(state.ws.docs));
   if (!built.ok) {
     form.error = built.error;
@@ -984,12 +989,10 @@ function saveBuilder({ stay = false } = {}) {
     return false;
   }
   let doc = form.docId ? findDoc(state.ws, form.docId) : null;
+  if (doc && creating && isBaseConfiguration(doc.name)) doc = null;
   let created = false;
   if (!doc) {
-    doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules");
-  }
-  if (!doc) {
-    doc = blankSource(state.ws, "custom-rules");
+    doc = blankSource(state.ws, uniqueSourceName(state.ws, form.message));
     created = true;
   }
   if (creating) {
@@ -1137,6 +1140,11 @@ function saveEditor({ stay = false } = {}) {
       refreshEditor();
       return false;
     }
+    if (ed.isNew && (first.kind === "rule" || first.kind === "action") && !(first.actions?.msg || "").trim()) {
+      ed.error = "Name this rule.";
+      refreshEditor();
+      return false;
+    }
     text = serializeLinks(ed.links);
     const parsed = splitRules(`${text}\n`).filter((piece) => piece.type === "rule");
     if (parsed.length !== 1 || parsed[0].links.some((link) => link.kind === "unknown")) {
@@ -1148,9 +1156,11 @@ function saveEditor({ stay = false } = {}) {
     text = parsed[0].text || text;
   }
   const creating = Boolean(ed.isNew);
+  if (doc && creating && isBaseConfiguration(doc.name)) doc = null;
   if (!doc) {
     ensureWorkspace();
-    doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules") || blankSource(state.ws, "custom-rules");
+    const label = (links?.[0]?.actions?.msg || "").trim() || "rule";
+    doc = blankSource(state.ws, uniqueSourceName(state.ws, label));
     ed.docId = doc.id;
   }
   if (creating && !activeRuleSetLists(doc.name)) placeInActiveRuleSet(doc.name);
@@ -1274,7 +1284,7 @@ function saveIncident() {
   }
   insertPiece(doc, { type: "rule", text, generated: text, dirty: true, links: parsed.links, uid: nextUid(state.ws) });
   placeInActiveRuleSet(built.sourceName);
-  toast(`Added ${form.identifier.trim()} just after engine setup. Export to apply it.`);
+  toast(`Added ${form.identifier.trim()} below the engine configuration. Export to apply it.`);
   persist();
   showSource(doc.id);
 }
@@ -1423,7 +1433,8 @@ function onClick(event) {
     if (state.editor && editorDirty() && !confirm("Discard unsaved edits to this rule?")) return;
     if (!leaveIncident()) return;
     if (!leaveBuilder()) return;
-    openBuilder({ docId: el.dataset.id || "" });
+    const requested = el.dataset.id ? findDoc(state.ws, el.dataset.id) : null;
+    openBuilder({ docId: requested && !isBaseConfiguration(requested.name) ? requested.id : "" });
     return;
   }
   if (action === "compose") {
@@ -1434,16 +1445,12 @@ function onClick(event) {
   }
   if (action === "recipe") {
     ensureWorkspace();
-    const docId = state.view.docId;
-    let doc = docId ? findDoc(state.ws, docId) : state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules");
-    if (!doc) {
-      doc = blankSource(state.ws, "custom-rules");
-      placeInActiveRuleSet("custom-rules");
-    }
+    const requested = state.view.docId ? findDoc(state.ws, state.view.docId) : null;
+    const doc = requested && !isBaseConfiguration(requested.name) ? requested : null;
     const links = recipeLinks(el.dataset.recipe, suggestId(state.ws.docs));
     state.editor = {
       mode: "rule",
-      docId: doc.id,
+      docId: doc?.id || "",
       uid: null,
       isNew: true,
       links,
@@ -1630,18 +1637,16 @@ function onClick(event) {
   if (action === "duplicate") {
     const links = cloneLinks(state.editor.links);
     if (links[0].actions) links[0].actions.id = suggestId(state.ws.docs);
-    let doc = state.ws.docs.find((item) => item.kind === "RuleSource" && item.name === "custom-rules");
-    if (!doc) {
-      doc = blankSource(state.ws, "custom-rules");
-      placeInActiveRuleSet("custom-rules");
-    }
+    const label = (links[0].actions?.msg || "").trim() || "Copied rule";
+    const doc = blankSource(state.ws, uniqueSourceName(state.ws, label));
+    placeInActiveRuleSet(doc.name);
     const text = serializeLinks(links);
     const parsed = splitRules(`${text}\n`).find((piece) => piece.type === "rule");
     const piece = { type: "rule", text, generated: text, dirty: true, links: parsed.links, uid: nextUid(state.ws) };
     insertPiece(doc, piece);
     persist();
     openPiece(doc, piece);
-    toast("Copied into custom-rules with a new id.");
+    toast(`Copied into ${doc.name} with a new id.`);
     return;
   }
   if (action === "suggest-id") {

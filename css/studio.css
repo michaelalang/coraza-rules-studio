@@ -228,6 +228,27 @@
   font-weight: 700;
 }
 
+.studio-engine-state {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.35rem;
+  font-size: 0.85rem;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.studio-engine-state--on {
+  color: #3e8635;
+}
+
+.studio-engine-state--watch {
+  color: #f0ab00;
+}
+
+.studio-engine-state--off {
+  color: #6a6e73;
+}
+
 .studio-mode__status {
   flex: 1 1 16rem;
 }

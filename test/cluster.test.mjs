@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { clusterNames, engineBindings, yamlFromClusterItems } from "../js/cluster.js";
-import { parseWorkspace } from "../js/cr.js";
+import { parseWorkspace, placeInRuleSet } from "../js/cr.js";
 import { parseStatement, serializeLink } from "../js/seclang.js";
 import { navHtml, viewHtml } from "../js/views.js";
 
@@ -84,6 +84,108 @@ test("rules group by engine and purpose and collapse the ones you are not workin
   assert.match(html, /data-fold="purpose:shop:Attacks"/);
   assert.doesNotMatch(html, /data-fold="purpose:shop:Attacks" open/);
   assert.match(html, /data-fold="purpose:other:Your rules" open/);
+});
+
+test("engine configuration stays on top and a new rule is attached below it", () => {
+  const ws = parseWorkspace(`apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: custom-rules
+spec:
+  rules: |
+    SecRule ARGS "@rx evil" "id:1000001,phase:1,deny,msg:'Block curl'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-942-application-attack-sqli
+spec:
+  rules: |
+    SecRule ARGS "@detectSQLi" "id:942100,phase:2,block,msg:'SQL'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: base-rules
+spec:
+  rules: |
+    SecRuleEngine DetectionOnly
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-901-initialization
+spec:
+  rules: |
+    SecAction "id:901001,phase:1,pass,nolog"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-920-protocol-enforcement
+spec:
+  rules: |
+    SecRule ARGS "@rx a" "id:920100,phase:1,pass,t:none"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: shop
+spec:
+  sources:
+    - name: custom-rules
+    - name: base-rules
+    - name: request-901-initialization
+    - name: request-920-protocol-enforcement
+    - name: request-942-application-attack-sqli
+`);
+  const placed = placeInRuleSet(ws, "block-curl", { ruleset: "shop" });
+  assert.deepEqual(placed.sources.map((item) => item.name), [
+    "custom-rules",
+    "base-rules",
+    "request-901-initialization",
+    "block-curl",
+    "request-920-protocol-enforcement",
+    "request-942-application-attack-sqli",
+  ]);
+  const state = {
+    ws,
+    view: { name: "overview" },
+    query: "",
+    folded: {},
+    filters: {},
+    clusterEngines: [],
+    clusterEngine: null,
+  };
+  const html = `${navHtml(state)}\n${viewHtml(state)}`;
+  const configAt = html.indexOf('data-fold="purpose:Engine configuration"');
+  const attacksAt = html.indexOf('data-fold="purpose:Attacks"');
+  const yoursAt = html.indexOf('data-fold="purpose:Your rules"');
+  assert.ok(configAt >= 0 && attacksAt > configAt && yoursAt > configAt);
+  assert.match(html, /data-fold="nav:Engine configuration" open/);
+  assert.match(html, /data-fold="purpose:Engine configuration" open/);
+  assert.match(html, /aria-label="Detection only"/);
+  const base = ws.docs.find((doc) => doc.name === "base-rules");
+  const source = viewHtml({ ...state, view: { name: "source", docId: base.id } });
+  assert.match(source, /Rule engine/);
+  assert.match(source, /aria-label="Detection only"/);
+  const builder = viewHtml({
+    ...state,
+    view: { name: "builder" },
+    builder: {
+      isNew: true,
+      message: "",
+      outcome: "deny",
+      status: "403",
+      version: "custom/1",
+      rows: [{ place: "header", scope: "named", name: "", names: [""], compare: "equals", value: "" }],
+      tags: ["custom"],
+      docId: "",
+      uid: null,
+    },
+  });
+  assert.match(builder, /Name this rule/);
+  assert.equal(builder.includes("Custom rules"), false);
 });
 
 test("skip and redirect targets survive a form-sized edit", () => {

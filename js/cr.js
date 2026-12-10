@@ -1,6 +1,7 @@
 // Kubernetes custom resources used by the Coraza operator:
 // RuleSource (SecLang), RuleData (phrase lists), RuleSet (order).
 
+import { isBaseConfiguration } from "./catalog.js";
 import { rulesTextFromPieces, splitRules } from "./seclang.js";
 
 export function splitDocuments(text) {
@@ -682,14 +683,24 @@ export function extractPiece(ws, from, piece, rulesetName = "") {
   return to;
 }
 
-export function placeInRuleSet(ws, name, { after = "base-rules", ruleset = "" } = {}) {
+export function placeInRuleSet(ws, name, { after = "", ruleset = "" } = {}) {
   const named = ruleset ? ws.docs.find((doc) => doc.kind === "RuleSet" && doc.name === ruleset) : null;
   const target = named || (ruleset ? null : ensureRuleSet(ws));
   if (!target) return null;
   if (target.sources.some((item) => item.name === name)) return target;
-  const index = target.sources.findIndex((item) => item.name === after);
-  const at = index >= 0 ? index + 1 : 0;
-  target.sources.splice(at, 0, { name });
+  const sources = target.sources;
+  let at;
+  if (after) {
+    const index = sources.findIndex((item) => item.name === after);
+    at = index >= 0 ? index + 1 : sources.length;
+  } else {
+    let lastBase = -1;
+    sources.forEach((item, index) => {
+      if (isBaseConfiguration(item.name)) lastBase = index;
+    });
+    at = isBaseConfiguration(name) || lastBase >= 0 ? lastBase + 1 : sources.length;
+  }
+  sources.splice(at, 0, { name });
   target.dirty = true;
   return target;
 }

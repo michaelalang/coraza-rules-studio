@@ -180,6 +180,10 @@ export function sourceMeta(name) {
   return { title, chapter: "Your rules", blurb: "A rule source you imported or created." };
 }
 
+export function isBaseConfiguration(name) {
+  return sourceMeta(name).chapter === "Foundation";
+}
+
 export const TARGETS = [
   { group: "Request", token: "REQUEST_URI", label: "Full URL" },
   { group: "Request", token: "REQUEST_FILENAME", label: "Path" },
