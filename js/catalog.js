@@ -165,12 +165,23 @@ export function isStudioRule(name, tags = []) {
 
 export function sourceMeta(name) {
   if (SOURCE_META[name]) return SOURCE_META[name];
+  if (String(name || "").startsWith("studio-learning-")) {
+    return {
+      title: "Learning mode",
+      chapter: "Setup",
+      blurb: "Logs matches and does not block or drop. The original block and drop actions stay in the rules.",
+    };
+  }
   const title = name
     .replace(/^request-\d+-/, "")
     .replace(/^response-\d+-/, "")
     .replace(/-/g, " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
   return { title, chapter: "Your rules", blurb: "A rule source you imported or created." };
+}
+
+export function isBaseConfiguration(name) {
+  return sourceMeta(name).chapter === "Foundation";
 }
 
 export const TARGETS = [

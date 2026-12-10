@@ -511,6 +511,27 @@ label.pf-v6-c-label {
   cursor: help;
 }
 
+.studio-engine-state {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.35rem;
+  font-size: 0.85rem;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.studio-engine-state--on {
+  color: #3e8635;
+}
+
+.studio-engine-state--watch {
+  color: #f0ab00;
+}
+
+.studio-engine-state--off {
+  color: #6a6e73;
+}
+
 .studio-engine-bar {
   position: sticky;
   top: 0;

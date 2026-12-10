@@ -255,6 +255,42 @@ spec:
   assert.deepEqual(placed.sources.map((item) => item.name), ["base-rules", "extra"]);
   assert.deepEqual(ws.docs.find((doc) => doc.name === "shop").sources.map((item) => item.name), ["base-rules"]);
   assert.equal(placeInRuleSet(ws, "extra", { ruleset: "missing" }), null);
+  const ordered = parseWorkspace(`apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: base-rules
+spec:
+  rules: |
+    SecRuleEngine On
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-901-initialization
+spec:
+  rules: |
+    SecAction "id:901001,phase:1,pass,nolog"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-920-protocol-enforcement
+spec:
+  rules: |
+    SecRule ARGS "@rx a" "id:920100,phase:1,pass,t:none"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: shop
+spec:
+  sources:
+    - name: base-rules
+    - name: request-901-initialization
+    - name: request-920-protocol-enforcement
+`);
+  const custom = placeInRuleSet(ordered, "block-curl", { ruleset: "shop" });
+  assert.deepEqual(custom.sources.map((item) => item.name), ["base-rules", "request-901-initialization", "block-curl", "request-920-protocol-enforcement"]);
 
   const shop = { name: "shop-waf", ruleset: "shop", targetType: "Gateway", targetName: "shop-gw", readiness: { ready: true, message: "" } };
   const admin = { name: "admin-waf", ruleset: "admin", targetType: "Gateway", targetName: "admin-gw", readiness: { ready: false, message: "gateway missing" } };
@@ -296,7 +332,7 @@ spec:
   const quiet = navHtml({ ...state, clusterEngines: [], clusterEngine: null, view: { name: "overview" } });
   assert.equal(engineBarHtml({ ...state, clusterEngines: [], clusterEngine: null }), "");
   assert.match(quiet, /Rule set order/);
-  assert.match(quiet, /data-fold="nav:Foundation"/);
+  assert.match(quiet, /data-fold="nav:Engine configuration" open/);
   assert.equal(quiet.includes("Working on"), false);
 });
 
@@ -363,6 +399,91 @@ spec:
   assert.match(order, /Engine shop runs rule set shop on Gateway shop-gw/);
   assert.match(order, /Apply shop to Gateway shop-gw/);
   assert.match(order, /Use this engine/);
+});
+
+test("engine configuration stays on top and the engine mode has an icon", () => {
+  const ws = parseWorkspace(`apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: custom-rules
+spec:
+  rules: |
+    SecRule ARGS "@rx evil" "id:1000001,phase:1,deny,msg:'Block curl'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-942-application-attack-sqli
+spec:
+  rules: |
+    SecRule ARGS "@detectSQLi" "id:942100,phase:2,block,msg:'SQL'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: base-rules
+spec:
+  rules: |
+    SecRuleEngine DetectionOnly
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-901-initialization
+spec:
+  rules: |
+    SecAction "id:901001,phase:1,pass,nolog"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: shop
+spec:
+  sources:
+    - name: custom-rules
+    - name: base-rules
+    - name: request-901-initialization
+    - name: request-942-application-attack-sqli
+`);
+  const state = {
+    ws,
+    view: { name: "overview" },
+    query: "",
+    folded: {},
+    filters: {},
+    clusterEngines: [],
+    clusterEngine: null,
+    clusterReadiness: {},
+  };
+  const html = `${navHtml(state)}\n${viewHtml(state)}`;
+  const configAt = html.indexOf('data-fold="purpose:Engine configuration"');
+  const attacksAt = html.indexOf('data-fold="purpose:Attacks"');
+  const yoursAt = html.indexOf('data-fold="purpose:Your rules"');
+  assert.ok(configAt >= 0 && attacksAt > configAt && yoursAt > configAt);
+  assert.match(html, /data-fold="nav:Engine configuration" open/);
+  assert.match(html, /data-fold="purpose:Engine configuration" open/);
+  assert.match(html, /aria-label="Detection only"/);
+  const base = ws.docs.find((doc) => doc.name === "base-rules");
+  const source = viewHtml({ ...state, view: { name: "source", docId: base.id } });
+  assert.match(source, /Rule engine/);
+  assert.match(source, /aria-label="Detection only"/);
+  const builder = viewHtml({
+    ...state,
+    view: { name: "builder" },
+    builder: {
+      isNew: true,
+      message: "",
+      outcome: "deny",
+      status: "403",
+      version: "custom/1",
+      rows: [{ place: "header", scope: "named", name: "", names: [""], compare: "equals", value: "" }],
+      tags: ["custom"],
+      docId: "",
+      uid: null,
+    },
+  });
+  assert.match(builder, /Name this rule/);
+  assert.equal(builder.includes("Custom rules"), false);
 });
 
 test("the rule form keeps skip, a redirect target, and a pending score", () => {
