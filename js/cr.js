@@ -695,10 +695,11 @@ export function placeInRuleSet(ws, name, { after = "", ruleset = "" } = {}) {
     at = index >= 0 ? index + 1 : sources.length;
   } else {
     let lastBase = -1;
+    const sourceDoc = (sourceName) => (ws.docs || []).find((doc) => doc.kind === "RuleSource" && doc.name === sourceName) || null;
     sources.forEach((item, index) => {
-      if (isBaseConfiguration(item.name)) lastBase = index;
+      if (isBaseConfiguration(item.name, sourceDoc(item.name))) lastBase = index;
     });
-    at = isBaseConfiguration(name) || lastBase >= 0 ? lastBase + 1 : sources.length;
+    at = isBaseConfiguration(name, sourceDoc(name)) || lastBase >= 0 ? lastBase + 1 : sources.length;
   }
   sources.splice(at, 0, { name });
   target.dirty = true;

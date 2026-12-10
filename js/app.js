@@ -989,7 +989,7 @@ function saveBuilder({ stay = false } = {}) {
     return false;
   }
   let doc = form.docId ? findDoc(state.ws, form.docId) : null;
-  if (doc && creating && isBaseConfiguration(doc.name)) doc = null;
+  if (doc && creating && isBaseConfiguration(doc.name, doc)) doc = null;
   let created = false;
   if (!doc) {
     doc = blankSource(state.ws, uniqueSourceName(state.ws, form.message));
@@ -1156,7 +1156,7 @@ function saveEditor({ stay = false } = {}) {
     text = parsed[0].text || text;
   }
   const creating = Boolean(ed.isNew);
-  if (doc && creating && isBaseConfiguration(doc.name)) doc = null;
+  if (doc && creating && isBaseConfiguration(doc.name, doc)) doc = null;
   if (!doc) {
     ensureWorkspace();
     const label = (links?.[0]?.actions?.msg || "").trim() || "rule";
@@ -1434,7 +1434,7 @@ function onClick(event) {
     if (!leaveIncident()) return;
     if (!leaveBuilder()) return;
     const requested = el.dataset.id ? findDoc(state.ws, el.dataset.id) : null;
-    openBuilder({ docId: requested && !isBaseConfiguration(requested.name) ? requested.id : "" });
+    openBuilder({ docId: requested && !isBaseConfiguration(requested.name, requested) ? requested.id : "" });
     return;
   }
   if (action === "compose") {
@@ -1446,7 +1446,7 @@ function onClick(event) {
   if (action === "recipe") {
     ensureWorkspace();
     const requested = state.view.docId ? findDoc(state.ws, state.view.docId) : null;
-    const doc = requested && !isBaseConfiguration(requested.name) ? requested : null;
+    const doc = requested && !isBaseConfiguration(requested.name, requested) ? requested : null;
     const links = recipeLinks(el.dataset.recipe, suggestId(state.ws.docs));
     state.editor = {
       mode: "rule",

@@ -188,6 +188,77 @@ spec:
   assert.equal(builder.includes("Custom rules"), false);
 });
 
+test("custom engine defaults are listed with the engine configuration", () => {
+  const ws = parseWorkspace(`apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: base-rules-learning
+spec:
+  rules: |
+    SecRuleEngine Off
+    SecRequestBodyAccess On
+    SecRule REQBODY_ERROR "!@eq 0" "id:200002,phase:2,deny,msg:'Failed to parse request body.'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: block-attack
+spec:
+  rules: |
+    SecRule ARGS "@rx evil" "id:1000001,phase:1,deny,msg:'Block attack'"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-901-initialization
+spec:
+  rules: |
+    SecAction "id:901001,phase:1,pass,nolog"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-905-common-exceptions
+spec:
+  rules: |
+    SecRule ARGS "@unconditionalMatch" "id:905100,phase:1,pass,nolog,ctl:ruleRemoveTargetById=942100;ARGS:id"
+---
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: learning-ruleset
+spec:
+  sources:
+    - name: base-rules-learning
+    - name: block-attack
+    - name: request-901-initialization
+    - name: request-905-common-exceptions
+`);
+  const state = {
+    ws,
+    view: { name: "overview" },
+    query: "",
+    folded: {},
+    filters: {},
+    clusterEngines: [{ name: "learning-mode", ruleset: "learning-ruleset", targetType: "Gateway", targetName: "application-gateway", readiness: { ready: true, message: "" } }],
+    clusterEngine: { name: "learning-mode", ruleset: "learning-ruleset", targetType: "Gateway", targetName: "application-gateway" },
+  };
+  const html = `${navHtml(state)}\n${viewHtml(state)}`;
+  assert.match(html, /Base Rules Learning[\s\S]*Defaults[\s\S]*Early exceptions[\s\S]*Your rules[\s\S]*Block Attack/);
+  const config = html.slice(html.indexOf('data-fold="purpose:learning-mode:Engine configuration"'), html.indexOf('data-fold="purpose:learning-mode:Your rules"'));
+  assert.match(config, /Base Rules Learning/);
+  assert.match(config, /aria-label="Off"/);
+  assert.equal(config.includes("Block Attack"), false);
+  const placed = placeInRuleSet(ws, "another-block", { ruleset: "learning-ruleset" });
+  assert.deepEqual(placed.sources.map((item) => item.name), [
+    "base-rules-learning",
+    "block-attack",
+    "request-901-initialization",
+    "request-905-common-exceptions",
+    "another-block",
+  ]);
+});
+
 test("skip and redirect targets survive a form-sized edit", () => {
   const link = parseStatement(`SecRule ARGS "@rx evil" "id:1,phase:2,redirect:'https://old.example',skip:1,msg:'hi'"`);
   assert.equal(link.kind, "rule");

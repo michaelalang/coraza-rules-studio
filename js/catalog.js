@@ -1,3 +1,5 @@
+import { roleOf } from "./seclang.js";
+
 export const SOURCE_META = {
   "base-rules": {
     title: "Engine setup",
@@ -180,8 +182,21 @@ export function sourceMeta(name) {
   return { title, chapter: "Your rules", blurb: "A rule source you imported or created." };
 }
 
-export function isBaseConfiguration(name) {
-  return sourceMeta(name).chapter === "Foundation";
+export function isBaseConfiguration(name, doc = null) {
+  const text = String(name || "");
+  if (sourceMeta(text).chapter === "Foundation") return true;
+  const foundation = Object.entries(SOURCE_META).filter(([, meta]) => meta.chapter === "Foundation").map(([item]) => item);
+  if (foundation.some((item) => text.startsWith(`${item}-`))) return true;
+  const rules = (doc?.pieces || []).filter((piece) => piece.type === "rule");
+  if (!rules.length) return false;
+  let config = 0;
+  let setup = 0;
+  for (const piece of rules) {
+    const role = roleOf(piece.links?.[0]);
+    if (role === "config") config += 1;
+    else if (role === "setup") setup += 1;
+  }
+  return config > 0 && config + setup >= rules.length - config - setup;
 }
 
 export const TARGETS = [
