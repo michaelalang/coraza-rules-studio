@@ -1,5 +1,5 @@
 import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, linksFromBuilder, placeById, valuePlaceholder } from "./builder.js";
-import { CONFIG_TITLES, OPERATORS, OUTCOMES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isStudioRule, operatorChoices, phaseChoices, sourceMeta } from "./catalog.js";
+import { CONFIG_TITLES, OPERATORS, OUTCOMES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isBaseConfiguration, isStudioRule, operatorChoices, phaseChoices, sourceMeta } from "./catalog.js";
 import { engineActionText } from "./cluster.js";
 import { fileSourceOrder, findDoc, findPiece, mergeFileYaml, parseWorkspace } from "./cr.js";
 import { engineEnforcement } from "./learning.js";
@@ -194,11 +194,19 @@ function sourcesInOrder(state, names) {
 }
 
 const PURPOSE_ORDER = ["Engine configuration", "Setup", "Protocol", "Attacks", "Decisions", "Responses", "Your rules"];
-const BASE_SOURCE_ORDER = ["base-rules", "request-901-initialization", "request-905-common-exceptions"];
+
+function configurationRank(doc) {
+  const name = doc.name || "";
+  if (name === "base-rules") return 0;
+  if (name.startsWith("base-rules-") || directiveMode([doc])) return 1;
+  if (name === "request-901-initialization" || name.startsWith("request-901-initialization-")) return 2;
+  if (name === "request-905-common-exceptions" || name.startsWith("request-905-common-exceptions-")) return 3;
+  return 4;
+}
 
 function chapterOf(doc) {
+  if (isBaseConfiguration(doc.name, doc)) return "Engine configuration";
   const chapter = sourceMeta(doc.name).chapter;
-  if (chapter === "Foundation") return "Engine configuration";
   if (chapter === "Data" || chapter === "Assembly") return "Your rules";
   return chapter;
 }
@@ -212,11 +220,7 @@ function groupByPurpose(docs) {
   }
   const base = groups.get("Engine configuration");
   if (base) {
-    base.sort((a, b) => {
-      const left = BASE_SOURCE_ORDER.indexOf(a.name);
-      const right = BASE_SOURCE_ORDER.indexOf(b.name);
-      return (left < 0 ? BASE_SOURCE_ORDER.length : left) - (right < 0 ? BASE_SOURCE_ORDER.length : right);
-    });
+    base.sort((a, b) => configurationRank(a) - configurationRank(b));
   }
   const ordered = new Map();
   for (const chapter of PURPOSE_ORDER) {
@@ -572,7 +576,7 @@ function sourceHtml(state) {
     ? `<div class="pf-v6-c-alert pf-m-info" aria-label="Upstream rules"><p class="pf-v6-c-alert__title">This file is upstream Core Rule Set text. A rule added here is exported inside that text. A virtual patch stays in its own source and is easier to remove once the upstream rules cover the same attack.</p><div class="pf-v6-c-alert__action">${button("pf-m-link", `data-action="incident"`, "Write a virtual patch")}</div></div>`
     : isStudioRule(doc.name) ? hint("Delete removes a rule from the export. Deleting the last rule in a virtual patch also removes that patch from the rule set.") : "";
   return `<div class="studio-page">
-    ${pageHead(esc(meta.chapter === "Foundation" ? "Engine configuration" : meta.chapter), `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}${statusIconFor(state, doc)}`, esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
+    ${pageHead(esc(isBaseConfiguration(doc.name, doc) ? "Engine configuration" : meta.chapter), `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}${statusIconFor(state, doc)}`, esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
     ${bundled ? `<section class="studio-bundle${listed ? (listed.has(doc.name) ? " studio-in" : " studio-out") : ""}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h2 class="pf-v6-c-title pf-m-xl">${esc(meta.title)}</h2><p>${esc(bundleCopy(doc))}${listed ? (listed.has(doc.name) ? " Both run." : " Neither runs until you add the source.") : ""}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${listed ? `${runsChip(listed, doc.name)}${runsButton(listed, doc.name, count)}` : chip(`${count} rules, one source`, "score")}</div></header>${body}</section>` : body}
   </div>`;
 }
