@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blankRow, builderFromLinks, builderSentence, linksFromBuilder } from "../js/builder.js";
+import { alignRulePhase, blankRow, builderFromLinks, builderSentence, linksFromBuilder, phaseCopy, phasePlan, resolvePhase } from "../js/builder.js";
 import { splitVarTokens } from "../js/seclang.js";
 
 function form(rows, extra = {}) {
@@ -144,4 +144,90 @@ test("a version of custom/xxx is kept through the full editor round trip", () =>
   back.version = "CVE-2026-111497";
   const cve = linksFromBuilder(back, back.ruleId);
   assert.equal(cve.links[0].actions.ver, "CVE-2026-111497");
+});
+
+test("a response body match runs in phase 4 and keeps the pattern", () => {
+  const pattern = String.raw`\b(?:\d{4}[ -]?){3}\d{4}\b`;
+  const built = linksFromBuilder(form([
+    { place: "path", scope: "named", name: "", compare: "equals", value: "/account.html" },
+    { place: "parameter", scope: "named", name: "view", compare: "equals", value: "virtual_card" },
+    { place: "response-body", scope: "named", name: "", compare: "pattern", value: pattern },
+  ]), "1000006");
+  assert.equal(built.ok, true);
+  assert.equal(built.phase, "4");
+  assert.equal(built.links[0].actions.phase, "4");
+  assert.equal(built.links[0].variablesRaw, "REQUEST_FILENAME");
+  assert.equal(built.links[1].variablesRaw, "ARGS:view");
+  assert.equal(built.links[1].operator.arg, "virtual_card");
+  assert.equal(built.links[2].variablesRaw, "RESPONSE_BODY");
+  assert.equal(built.links[2].operator.name, "rx");
+  assert.equal(built.links[2].operator.arg, pattern);
+  assert.deepEqual(built.links[2].actions.transforms, ["none", "urlDecodeUni"]);
+  assert.match(built.text, /phase:4/);
+  assert.doesNotMatch(built.text, /phase:2/);
+  assert.match(phaseCopy(form([
+    { place: "path", scope: "named", name: "", compare: "equals", value: "/account.html" },
+    { place: "response-body", scope: "named", name: "", compare: "pattern", value: pattern },
+  ]).rows), /response body/);
+  const back = builderFromLinks(built.links);
+  assert.equal(back.rows[2].place, "response-body");
+  assert.equal(back.rows[2].compare, "pattern");
+  assert.equal(back.rows[2].value, pattern);
+  const again = linksFromBuilder(back, back.ruleId);
+  assert.equal(again.links[2].operator.arg, pattern);
+});
+
+test("a response header match runs when the response headers are ready", () => {
+  const built = linksFromBuilder(form([{ place: "response-header", scope: "named", name: "Content-Type", compare: "equals", value: "text/html" }]), "1000012");
+  assert.equal(built.ok, true);
+  assert.equal(built.phase, "3");
+  assert.equal(built.links[0].variablesRaw, "RESPONSE_HEADERS:Content-Type");
+  assert.equal(built.links[0].operator.arg, "text/html");
+});
+
+test("phase follows every target, and a later choice is kept only while it still fits", () => {
+  const header = [{ variablesRaw: "REQUEST_HEADERS:Host", actions: { phase: "2" } }];
+  assert.equal(alignRulePhase(header), "1");
+  header[0].actions.phase = "3";
+  assert.equal(alignRulePhase(header, { picked: true }), "3");
+
+  const parameter = [{ variablesRaw: "ARGS:view", actions: { phase: "1" } }];
+  assert.equal(alignRulePhase(parameter), "2");
+
+  const responseHeader = phasePlan(["RESPONSE_HEADERS:Content-Type"]);
+  assert.equal(responseHeader.required, "3");
+  assert.deepEqual(responseHeader.applicable, ["3", "4"]);
+  assert.equal(responseHeader.needsChoice, true);
+  assert.match(responseHeader.options.find((option) => option.id === "1").note, /Response headers/);
+  assert.match(responseHeader.options.find((option) => option.id === "3").detail, /response status and headers/);
+
+  const mixed = phasePlan(["REQUEST_FILENAME", "ARGS:view"]);
+  assert.equal(mixed.required, "2");
+  assert.deepEqual(mixed.applicable, ["2", "3", "4"]);
+  assert.equal(resolvePhase(["REQUEST_FILENAME", "ARGS:view"], "4", "2").phase, "4");
+  assert.equal(resolvePhase(["REQUEST_FILENAME", "ARGS:view"], "4", "1").phase, "2");
+
+  const body = phasePlan(["REQUEST_FILENAME", "RESPONSE_BODY"]);
+  assert.deepEqual(body.applicable, ["4"]);
+  assert.equal(body.needsChoice, false);
+  assert.match(body.options.find((option) => option.id === "2").note, /response body/);
+  const links = [
+    { variablesRaw: "REQUEST_FILENAME", actions: { phase: "2" } },
+    { variablesRaw: "RESPONSE_BODY", actions: { phase: "" } },
+  ];
+  assert.equal(alignRulePhase(links), "4");
+  links[0].actions.phase = "5";
+  assert.equal(alignRulePhase(links, { picked: true }), "4");
+  links[0].actions.phase = "5";
+  links[0].actions.disruptive = "pass";
+  assert.equal(alignRulePhase(links, { picked: true, blocking: false }), "5");
+
+  const chosen = linksFromBuilder(form([{ ...blankRow(), name: "Host", value: "example.com" }], { phase: "3", phaseFor: "1" }), "1000013");
+  assert.equal(chosen.phase, "3");
+  const back = builderFromLinks(chosen.links);
+  assert.equal(back.phase, "3");
+  assert.equal(back.phaseFor, "1");
+  assert.equal(linksFromBuilder(back, back.ruleId).phase, "3");
+  const moved = linksFromBuilder({ ...back, rows: [...back.rows, { place: "response-body", scope: "named", name: "", compare: "equals", value: "secret" }] }, back.ruleId);
+  assert.equal(moved.phase, "4");
 });

@@ -80,7 +80,10 @@ test("rules group by engine and purpose and collapse the ones you are not workin
   assert.match(html, /data-fold="engine:other"/);
   assert.doesNotMatch(html, /data-fold="engine:other" open/);
   assert.match(html, /data-fold="nav-engine:shop" open/);
-  assert.doesNotMatch(html, /data-fold="nav-engine:other" open/);
+  assert.equal(navHtml(state).includes("nav-engine:other"), false);
+  assert.match(navHtml(state), /aria-label="Applied"/);
+  assert.match(navHtml(state), /studio-nav-block--tool/);
+  assert.match(viewHtml(state), /data-action="select-engine"/);
   assert.match(html, /data-fold="purpose:shop:Attacks"/);
   assert.doesNotMatch(html, /data-fold="purpose:shop:Attacks" open/);
   assert.match(html, /data-fold="purpose:other:Your rules" open/);

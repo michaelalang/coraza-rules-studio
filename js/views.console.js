@@ -1,4 +1,4 @@
-import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPreview, builderSentence, compareById, linksFromBuilder, placeById, valuePlaceholder } from "./builder.js";
+import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPhasePlan, builderPreview, builderSentence, compareById, linksFromBuilder, phasePlan, placeById, valuePlaceholder } from "./builder.js";
 import { CONFIG_TITLES, OPERATORS, OUTCOMES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isBaseConfiguration, isStudioRule, operatorChoices, phaseChoices, sourceMeta } from "./catalog.js";
 import { engineActionText } from "./cluster.js";
 import { fileSourceOrder, findDoc, findPiece, mergeFileYaml, parseWorkspace } from "./cr.js";
@@ -182,6 +182,10 @@ function folder(state, key, fallback, summary, body, extra = "") {
   return `<details class="studio-fold${extra ? ` ${extra}` : ""}" data-fold="${esc(key)}"${open ? " open" : ""}><summary>${summary}</summary><div class="studio-fold__body">${body}</div></details>`;
 }
 
+function navBlock(label, body, tone = "") {
+  return `<section class="studio-nav-block${tone ? ` studio-nav-block--${tone}` : ""}" aria-label="${esc(label)}"><p class="studio-nav-block__label">${esc(label)}</p>${body}</section>`;
+}
+
 function sourcesInOrder(state, names) {
   const docs = (state.ws?.docs || []).filter((doc) => doc.kind === "RuleSource");
   const byName = new Map(docs.map((doc) => [doc.name, doc]));
@@ -271,21 +275,30 @@ function activeMode(state, engineName, docs) {
   return directiveMode(docs);
 }
 
+function engineTrouble(state, engine) {
+  const notes = [];
+  if (engine.readiness && !engine.readiness.ready) notes.push(engine.readiness.message || "This engine is not ready.");
+  const ruleset = (state.ws?.docs || []).find((doc) => doc.kind === "RuleSet" && doc.name === engine.ruleset);
+  const mark = ruleset ? resourceWorkability(state, ruleset) : null;
+  if (mark && !mark.ready) notes.push(mark.message || "This rule set is not ready.");
+  return notes.join(" ");
+}
+
 export function engineBarHtml(state) {
   const engines = state.clusterEngines || [];
   if (!engines.length) return "";
-  const current = state.clusterEngine?.name || engines[0].name;
-  if (engines.length === 1) {
-    const engine = engines[0];
-    const place = enginePlace(engine);
-    return `<p class="studio-engine-bar__label">Working on</p><p class="studio-engine-bar__current"><strong>${esc(engine.name)}</strong>${engineModeIcon(activeMode(state, engine.name, []))}${engineMark(state, engine)} · ${esc(place.gateway)} · rule set ${esc(place.ruleset)}</p>`;
-  }
-  const choices = engines.map((engine) => {
-    const on = engine.name === current;
-    const place = enginePlace(engine);
-    return `<button class="pf-v6-c-button ${on ? "pf-m-primary" : "pf-m-secondary"} studio-engine${on ? " is-current" : ""}" type="button" data-action="select-engine" data-engine="${esc(engine.name)}" aria-pressed="${on ? "true" : "false"}"><span class="studio-engine__name">${on ? "Working on " : ""}${esc(engine.name)}${engineModeIcon(activeMode(state, engine.name, []))}${engineMark(state, engine)}</span><span class="studio-engine__meta">${esc(place.gateway)}</span><span class="studio-engine__meta">Rule set ${esc(place.ruleset)}</span></button>`;
+  const currentName = state.clusterEngine?.name || engines[0].name;
+  const current = engines.find((engine) => engine.name === currentName) || engines[0];
+  const place = enginePlace(current);
+  const summary = `<p class="studio-engine-bar__label">Working on ${esc(current.name)}</p><p class="studio-engine-bar__current">${engineModeIcon(activeMode(state, current.name, []))}${engineMark(state, current)} ${esc(place.gateway)} · rule set ${esc(place.ruleset)}</p>`;
+  if (engines.length === 1) return summary;
+  const options = engines.map((engine) => {
+    const itemPlace = enginePlace(engine);
+    const trouble = engineTrouble(state, engine);
+    const text = `${engine.name} · ${itemPlace.gateway} · ${itemPlace.ruleset}${trouble ? ` · ${trouble}` : ""}`;
+    return `<option value="${esc(engine.name)}"${engine.name === current.name ? " selected" : ""}${trouble ? ` title="${esc(trouble)}"` : ""}>${esc(text)}</option>`;
   }).join("");
-  return `<p class="studio-engine-bar__label">Working on</p><div class="studio-engine-bar__choices" role="group" aria-label="Choose the engine you are working on">${choices}</div>`;
+  return `${summary}<label class="studio-engine-pick"><span class="studio-engine-pick__label">Engine</span><span class="pf-v6-c-form-control"><select data-action="select-engine" aria-label="Choose the engine you are working on">${options}</select></span></label>`;
 }
 
 function runsChip(names, sourceName) {
@@ -364,32 +377,34 @@ export function navHtml(state) {
   for (const doc of sources) take(doc.name);
   const listed = ruleSetNames(state);
   const engines = state.clusterEngines || [];
-  const currentName = state.clusterEngine?.name || "";
+  const currentName = state.clusterEngine?.name || engines[0]?.name || "";
   let html = `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "overview" && !state.query, `data-nav="overview"`, "Overview")}</ul>`;
   if (engines.length) {
     const assigned = new Set();
-    for (const engine of engines) {
+    const buckets = engines.map((engine) => {
       const names = new Set((state.ws.docs.find((doc) => doc.kind === "RuleSet" && doc.name === engine.ruleset)?.sources || []).map((item) => item.name));
       const docs = ordered.filter((doc) => names.has(doc.name));
       for (const doc of docs) assigned.add(doc.name);
-      const place = enginePlace(engine);
-      const body = docs.length ? navSources(state, docs, names, engine.name) : hint("This engine's rule set has no sources in the namespace.");
-      html += folder(state, `nav-engine:${engine.name}`, engine.name === currentName, `<span class="pf-v6-c-nav__section-title">${esc(engine.name)}${engineMark(state, engine)}</span>`, `<p class="studio-fold__meta">${esc(place.gateway)} · ${esc(place.ruleset)}</p>${body}`, "studio-fold--nav");
-    }
+      return { engine, names, docs };
+    });
+    const shown = buckets.find((item) => item.engine.name === currentName) || buckets[0];
+    const place = enginePlace(shown.engine);
+    const body = shown.docs.length ? navSources(state, shown.docs, shown.names, shown.engine.name) : hint("This engine's rule set has no sources in the namespace.");
+    html += navBlock("Applied", folder(state, `nav-engine:${shown.engine.name}`, true, `<span class="pf-v6-c-nav__section-title">${esc(shown.engine.name)}${engineMark(state, shown.engine)}</span>`, `<p class="studio-fold__meta">${esc(place.gateway)} · ${esc(place.ruleset)}</p>${body}`, "studio-fold--nav"));
     const rest = ordered.filter((doc) => !assigned.has(doc.name));
-    if (rest.length) html += folder(state, "nav-engine:unassigned", false, `<span class="pf-v6-c-nav__section-title">Not assigned</span>`, navSources(state, rest, listed, ""), "studio-fold--nav");
+    if (rest.length) html += navBlock("Not assigned", folder(state, "nav-engine:unassigned", false, `<span class="pf-v6-c-nav__section-title">Not assigned</span><span class="pf-v6-c-badge pf-m-read">${rest.length}</span>`, navSources(state, rest, listed, ""), "studio-fold--nav"), "loose");
   } else {
-    html += navSources(state, ordered, listed, "");
+    html += navBlock("Rules", navSources(state, ordered, listed, ""));
   }
   const dataDocs = state.ws.docs.filter((doc) => doc.kind === "RuleData");
   if (dataDocs.length) {
     const currentDataId = state.view.name === "data" ? (state.view.docId || dataDocs[0].id) : "";
     const items = dataDocs.map((doc) => navButton(currentDataId === doc.id, `data-nav="data" data-id="${esc(doc.id)}"`, `${dataDocs.length > 1 ? esc(doc.name) : "Phrase lists"}${statusIconFor(state, doc)}`, doc.files.length, doc.dirty)).join("");
-    html += `<section class="pf-v6-c-nav__section" aria-label="Reference data"><h2 class="pf-v6-c-nav__section-title">Reference data</h2><ul class="pf-v6-c-nav__list" role="list">${items}</ul></section>`;
+    html += navBlock("Reference data", `<ul class="pf-v6-c-nav__list" role="list">${items}</ul>`, "tool");
   }
   const orderLabel = state.clusterEngine?.ruleset ? `Rule set ${esc(state.clusterEngine.ruleset)}` : "Rule set order";
   const orderIcon = state.clusterEngine ? statusIconFor(state, ruleset) : (failedKindIcon(state, "RuleSet") || statusIconFor(state, ruleset));
-  html += `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, `${orderLabel}${orderIcon}`)}</ul>`;
+  html += navBlock("Rule set order", `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, `${orderLabel}${orderIcon}`)}</ul>`, "tool");
   return html;
 }
 
@@ -863,6 +878,7 @@ function ruleForm(ed, link) {
   const meta = opMeta(operator.name);
   const draft = ed.pendingScores?.["0"] || "";
   const redirect = actions.disruptive === "redirect" || actions.disruptive === "proxy" || actions.disruptiveValue;
+  const editorPhases = phasePlan((ed.links || []).map((link) => link.variablesRaw || ""), { blocking: actions.disruptive !== "pass" && actions.disruptive !== "allow" });
   const targets = TARGETS.map((item) => {
     const related = tokens.some((token) => token !== item.token && token.replace(/^[&!]+/, "") === item.token);
     const mod = exact.has(item.token) ? "pf-m-blue" : related ? "pf-m-outline studio-related" : "pf-m-outline";
@@ -879,7 +895,8 @@ function ruleForm(ed, link) {
   };
   const complex = tokens.some((token) => !explained(token));
   return `<div class="studio-stack">
-    ${block("When and what happens", `<div class="studio-split">${formGroup("When it runs", phaseSelect(actions, 0))}${formGroup("Severity in the log", severitySelect(actions, 0))}</div>${choiceGrid(OUTCOMES.map((item) => choice(outcome === item.id, `data-action="outcome" data-link="0" data-outcome="${item.id}"`, esc(item.label), esc(item.detail))))}${outcome === "deny" ? formGroup("HTTP status", input(`data-bind="status" data-link="0" value="${esc(actions.status || "403")}"`)) : ""}${redirect ? formGroup(actions.disruptive === "proxy" ? "Proxy target" : "Redirect target", input(`data-bind="disruptiveValue" data-link="0" value="${esc(actions.disruptiveValue || "")}" spellcheck="false"`)) : ""}`)}
+    ${block("When it runs", phaseCards(editorPhases, actions.phase || editorPhases.required, "choose-phase"))}
+    ${block("When and what happens", `<div class="studio-split">${formGroup("Severity in the log", severitySelect(actions, 0))}</div>${choiceGrid(OUTCOMES.map((item) => choice(outcome === item.id, `data-action="outcome" data-link="0" data-outcome="${item.id}"`, esc(item.label), esc(item.detail))))}${outcome === "deny" ? formGroup("HTTP status", input(`data-bind="status" data-link="0" value="${esc(actions.status || "403")}"`)) : ""}${redirect ? formGroup(actions.disruptive === "proxy" ? "Proxy target" : "Redirect target", input(`data-bind="disruptiveValue" data-link="0" value="${esc(actions.disruptiveValue || "")}" spellcheck="false"`)) : ""}`)}
     ${link.directive === "SecAction" ? "" : `${block("Where it looks", `<div class="studio-targets">${targets}</div>${counted ? hint("An outline means that place is counted or excluded in the expression.") : ""}${formGroup("Target expression", input(`class="studio-mono" data-bind="variables" data-link="0" value="${esc(link.variablesRaw)}" spellcheck="false"`))}${complex ? hint("This expression uses a count, an exclusion, or a selector. The field is what gets exported.") : ""}`)}
     ${block("What a match is", `${formGroup("Match", operatorSelect(operator, 0))}${meta.needsArg || operator.arg ? formGroup(operator.name === "rx" ? "Regular expression" : "Value", area(`data-bind="arg" data-link="0" rows="${operator.name === "rx" ? 5 : 2}" spellcheck="false" class="studio-mono"`, esc(operator.arg))) : ""}${meta.hint ? hint(esc(meta.hint)) : ""}${check(`data-bind="negated" data-link="0" ${operator.negated ? "checked" : ""}`, "Invert the match")}`)}`}
     ${transformBlock(actions, 0)}
@@ -987,11 +1004,31 @@ function exceptionEditorHtml(state) {
   </div>`;
 }
 
+function phaseCards(plan, selected, action) {
+  const lead = plan.needsChoice
+    ? "More than one phase can run this rule. Choose when it should run. The selected phase is the earliest that can see every condition, until you choose another. A dimmed phase is too early for one of the conditions."
+    : "One phase can see every condition. A dimmed phase is too early.";
+  const cards = plan.options.map((option) => {
+    const label = `Phase ${esc(option.id)} · ${esc(option.label)}`;
+    const detail = `${esc(option.detail)} ${esc(option.note)}`;
+    if (!option.available) {
+      return `<div class="pf-v6-l-grid__item"><div class="pf-v6-c-card studio-card studio-phase-card is-disabled" aria-disabled="true"><div class="pf-v6-c-card__body"><strong>${label}</strong><p>${detail}</p></div></div></div>`;
+    }
+    return choice(option.id === selected, `data-action="${action}" data-phase="${esc(option.id)}"`, label, detail);
+  });
+  return `${hint(lead)}${choiceGrid(cards)}`;
+}
+
+function curlBox(state) {
+  return block("Block a copied request", `${hint("Paste the cURL copied from the browser network panel. The rule blocks that call: method, site, path, and query. Cookies and headers you set are included. Common browser headers such as User-Agent are left out. Remove a line if it should not be part of the match.")}${area(`id="curl-input" rows="6" spellcheck="false" class="studio-mono" placeholder="curl --url 'https://example.com/account.html?view=virtual_card'"`, esc(state.curlText || ""))}${errorLine("curl-error", state.curlError || "")}${button("pf-m-secondary", `data-action="curl-rule"`, "Create a blocking rule")}`);
+}
+
 function builderHtml(state) {
   const form = state.builder;
   const doc = form.docId ? findDoc(state.ws, form.docId) : null;
   const meta = doc ? sourceMeta(doc.name) : null;
   const preview = builderPreview(form);
+  const phases = builderPhasePlan(form);
   const outcomes = [
     ["deny", "Block the request", "Stop it and return an HTTP status."],
     ["score", "Add to the score", "Block only when the anomaly total is already high."],
@@ -1021,13 +1058,15 @@ function builderHtml(state) {
   const canDelete = Boolean(saved && isStudioRule(doc.name, saved.links?.[0]?.actions?.tags || []));
   const examples = `<div class="pf-v6-l-flex pf-m-space-items-sm">${BUILDER_EXAMPLES.map((item) => button("pf-m-secondary", `data-action="builder-example" data-example="${esc(item.id)}"`, esc(item.label))).join("")}</div>`;
   return `<div class="studio-page">
-    ${pageHead(meta ? `${esc(meta.title)}${statusIconFor(state, doc)}` : "New rule", form.isNew ? "Match a value and block it" : "Edit this match", "Choose the place the way you would describe it. A header named User-Agent equals curl. Add Content-Encoding and Accept-Encoding when the same value can be in more than one header. Every line has to match.", button("pf-m-link", `data-action="back"`, "Back"))}
+    ${pageHead(meta ? `${esc(meta.title)}${statusIconFor(state, doc)}` : "New rule", form.isNew ? "Match a value and block it" : "Edit this match", "Choose the place the way you would describe it. A header named User-Agent equals curl. A response body match runs when the response is available. Every line has to match.", button("pf-m-link", `data-action="back"`, "Back"))}
     <div class="studio-editor">
       <div class="studio-stack">
         <p class="studio-sentence" id="builder-sentence">${esc(builderSentence(form))}</p>
+        ${curlBox(state)}
         ${examples}
         <div class="studio-stack">${rows}</div>
         ${button("pf-m-secondary", `data-action="add-match"`, "Add another condition")}
+        ${block("When it runs", phaseCards(phases, phases.phase, "builder-phase"))}
         ${block("What should happen", `${choiceGrid(outcomes.map(([id, label, detail]) => choice(form.outcome === id, `data-action="builder-outcome" data-outcome="${id}"`, label, detail)))}${form.outcome === "deny" ? formGroup("HTTP status", input(`data-build="status" value="${esc(form.status || "403")}"`)) : ""}${formGroup("Version or CVE", input(`data-build="version" value="${esc(form.version || "custom/1")}" placeholder="custom/1 or CVE-2026-111497" autocomplete="off" spellcheck="false"`))}${tagEditor(builderTags(form), "builder-tag-input", "remove-builder-tag", "add-builder-tag", form.pendingTag || "")}${formGroup("Name", input(`data-build="message" value="${esc(form.message)}" placeholder="Name this rule" aria-label="Name" autocomplete="off"`))}`)}
         ${errorLine("builder-error", form.error)}
         <div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="save-builder"`, form.isNew ? "Create rule" : "Save rule")}${button("pf-m-secondary", `data-action="download-builder"`, "Download YAML")}${button("pf-m-secondary", `data-action="builder-advanced"`, "Open the full editor")}${canDelete ? button("pf-m-danger", `data-action="delete-owned" data-doc="${esc(doc.id)}" data-id="${esc(form.uid)}"`, "Delete rule") : ""}</div>
@@ -1046,7 +1085,7 @@ function composeHtml(state) {
   const doc = state.view.docId ? findDoc(state.ws, state.view.docId) : null;
   const meta = doc ? sourceMeta(doc.name) : null;
   const cards = RECIPES.map((recipe) => `<button class="pf-v6-c-card pf-m-clickable studio-card" type="button" data-action="recipe" data-recipe="${esc(recipe.id)}"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">${esc(recipe.title)}</h2></div><div class="pf-v6-c-card__body"><p>${esc(recipe.detail)}</p></div></button>`).join("");
-  return `<div class="studio-page">${pageHead(meta ? esc(meta.title) : "New rule", "What kind of rule?", "Pick a starting point. You can change every field before it is saved.")}<div class="pf-v6-l-gallery pf-m-gutter">${cards}</div></div>`;
+  return `<div class="studio-page">${pageHead(meta ? esc(meta.title) : "New rule", "What kind of rule?", "Pick a starting point, or paste a request copied from the browser. You can change every field before it is saved.")}<div class="studio-stack">${curlBox(state)}</div><div class="pf-v6-l-gallery pf-m-gutter">${cards}</div></div>`;
 }
 
 function incidentHtml(state) {

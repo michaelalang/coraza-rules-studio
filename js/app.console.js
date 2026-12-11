@@ -1,11 +1,13 @@
 import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, uniqueSourceName, workspaceDirty } from "./cr.js";
-import { blankRow, builderFromLinks, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
+import { blankRow, builderFromLinks, builderPhasePlan, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, phasePlan, resolvePhase, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
+import { requestFromCurl } from "./curl.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
 import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
 import { cloneLinks, emptyActions, rulesTextFromPieces, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
 import { isBaseConfiguration, isStudioRule, sourceMeta } from "./catalog.js";
 import { HOST_SOURCE, clusterContextAction, describeHostContext, engineActionText, engineBindings, hostMessageOk, readinessMap, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
+import { installSidebarResize } from "./sidebar.js";
 import { engineBarHtml, navHtml, viewHtml } from "./views.console.js";
 
 // Standalone uses the document. The OpenShift page mounts the studio in a
@@ -46,6 +48,8 @@ const state = {
   query: "",
   folded: {},
   clusterReadiness: {},
+  curlText: "",
+  curlError: "",
 };
 
 const STORE = "rule-studio-v1";
@@ -157,6 +161,7 @@ function render() {
   captureException();
   captureData();
   if (state.editor) state.editor.folded = state.folded;
+  alignEditorPhase();
   state.clusterNamespace = clusterNamespace;
   state.clusterFileOpen = clusterFileOpen();
   state.clusterLoaded = clusterLoaded;
@@ -516,6 +521,7 @@ function openPiece(doc, piece) {
     isNew: false,
     links: cloneLinks(piece.links),
     baseline: JSON.stringify(piece.links),
+    settleBaseline: true,
     originalText: piece.dirty ? piece.generated : piece.text,
     structuredDirty: false,
     seclang: false,
@@ -529,13 +535,16 @@ function openPiece(doc, piece) {
 
 function openExceptions(doc, pieces) {
   const link = pieces[0].links[0];
+  const ids = pieces.map((piece) => piece.links[0].exception.id);
   state.editor = {
     mode: "exceptions",
     docId: doc.id,
     uids: pieces.map((piece) => piece.uid),
     directive: link.directive,
     target: link.exception.target,
-    ids: pieces.map((piece) => piece.links[0].exception.id),
+    ids: [...ids],
+    baselineTarget: link.exception.target,
+    baselineIds: [...ids],
     error: "",
   };
   state.view = { name: "editor" };
@@ -693,6 +702,9 @@ function refreshEditor() {
       warn.textContent = owners.length ? `Rule ${id} is already used in ${[...new Set(owners)].slice(0, 3).join(", ")}.` : "";
     }
   }
+  const phaseSelect = dom.querySelector('select[data-bind="phase"][data-link="0"]');
+  const phase = ed.links[0]?.actions?.phase || "";
+  if (phaseSelect && phase && [...phaseSelect.options].some((option) => option.value === phase)) phaseSelect.value = phase;
   const tokens = splitVarTokens(ed.links[0].variablesRaw || "");
   const exact = new Set(tokens);
   dom.querySelectorAll("[data-token]").forEach((button) => {
@@ -776,7 +788,9 @@ function assignBind(link, key, el) {
   const actions = link.actions;
   switch (key) {
     case "msg": actions.msg = value; break;
-    case "variables": link.variablesRaw = value; break;
+    case "variables":
+      link.variablesRaw = value;
+      break;
     case "arg":
       if (!link.operator) link.operator = { negated: false, name: "rx", arg: "" };
       link.operator.arg = value;
@@ -896,13 +910,26 @@ function downloadNamedRule(name, rules, apiVersion) {
   download(`${safe}.yaml`, yaml);
 }
 
+function exceptionDirty(ed) {
+  const targetEl = byId("ex-target");
+  const idsEl = byId("ex-ids");
+  const target = targetEl ? targetEl.value.trim() : ed.target;
+  const ids = idsEl ? idsEl.value.split("\n").map((line) => line.trim()).filter(Boolean) : ed.ids;
+  return target !== ed.baselineTarget || JSON.stringify(ids) !== JSON.stringify(ed.baselineIds);
+}
+
 function editorDirty() {
   const ed = state.editor;
   if (!ed) return false;
-  if (ed.mode === "exceptions") return true;
-  if (ed.seclangDirty) return true;
+  if (ed.mode === "exceptions") return exceptionDirty(ed);
   if (ed.isNew) return true;
-  if (splitTagValues(byId("tag-input")?.value).length) return true;
+  const pending = splitTagValues(byId("tag-input")?.value);
+  const tags = ed.links?.[0]?.actions?.tags || [];
+  if (pending.some((tag) => !tags.includes(tag))) return true;
+  if (ed.seclang || ed.seclangDirty) {
+    const text = (byId("seclang-input")?.value ?? ed.seclangText).trim();
+    if (text !== (ed.originalText || "").trim()) return true;
+  }
   return JSON.stringify(ed.links) !== ed.baseline;
 }
 
@@ -1566,6 +1593,34 @@ function onClick(event) {
     render();
     return;
   }
+  if (action === "curl-rule") {
+    const box = byId("curl-input");
+    if (box) state.curlText = box.value;
+    applyCurlRule();
+    return;
+  }
+  if (action === "builder-phase") {
+    const plan = builderPhasePlan({ ...state.builder, phase: "", phaseFor: "" });
+    if (!plan.applicable.includes(el.dataset.phase)) return;
+    state.builder.phase = el.dataset.phase;
+    state.builder.phaseFor = plan.required;
+    state.builder.error = "";
+    render();
+    return;
+  }
+  if (action === "choose-phase") {
+    const actions = state.editor?.links?.[0]?.actions;
+    if (!actions) return;
+    const blocking = actions.disruptive !== "pass" && actions.disruptive !== "allow";
+    const plan = phasePlan(state.editor.links.map((link) => link.variablesRaw || ""), { blocking });
+    if (!plan.applicable.includes(el.dataset.phase)) return;
+    actions.phase = el.dataset.phase;
+    state.editor.phasePicked = true;
+    state.editor.phaseFor = plan.required;
+    state.editor.structuredDirty = true;
+    render();
+    return;
+  }
   if (action === "builder-example") {
     const example = BUILDER_EXAMPLES.find((item) => item.id === el.dataset.example);
     if (!example) return;
@@ -1670,7 +1725,8 @@ function onClick(event) {
     link.variablesRaw = tokens.join("|");
     state.editor.structuredDirty = true;
     if (field && (field.dataset.link || "0") === "0") field.value = link.variablesRaw;
-    refreshEditor();
+    alignEditorPhase();
+    render();
     return;
   }
   if (action === "toggle-seclang") {
@@ -1812,6 +1868,7 @@ function onClick(event) {
     return;
   }
   if (action === "select-engine") {
+    if (el.tagName === "SELECT") return;
     const name = el.dataset.engine || "";
     if (!clusterEngines.some((item) => item.name === name)) return;
     clusterEngineName = name;
@@ -1874,8 +1931,74 @@ function onClick(event) {
   }
 }
 
+function alignEditorPhase() {
+  const ed = state.editor;
+  const link = ed?.links?.[0];
+  const actions = link?.actions;
+  if (!actions || ed.seclang || ed.mode === "exceptions") return false;
+  if (link.kind !== "rule" && link.kind !== "action") {
+    if (ed.settleBaseline) ed.settleBaseline = false;
+    return false;
+  }
+  const raws = ed.links.map((item) => item?.variablesRaw || "");
+  const blocking = actions.disruptive !== "pass" && actions.disruptive !== "allow";
+  const plan = phasePlan(raws, { blocking });
+  if (ed.phaseFor == null) {
+    ed.phaseFor = plan.required;
+    ed.phasePicked = plan.applicable.includes(String(actions.phase || ""));
+  } else if (ed.phaseFor !== plan.required) {
+    ed.phaseFor = plan.required;
+    ed.phasePicked = false;
+  }
+  const next = resolvePhase(raws, ed.phasePicked ? actions.phase : "", ed.phasePicked ? ed.phaseFor : "", { blocking }).phase;
+  const changed = String(actions.phase || "") !== next;
+  if (changed) actions.phase = next;
+  if (ed.settleBaseline) {
+    ed.baseline = JSON.stringify(ed.links);
+    ed.settleBaseline = false;
+  } else if (changed) {
+    ed.structuredDirty = true;
+  }
+  const key = `${plan.required}:${plan.applicable.join(",")}:${next}`;
+  const visible = key !== ed.phaseKey;
+  ed.phaseKey = key;
+  return visible;
+}
+
+function applyCurlRule() {
+  const parsed = requestFromCurl(state.curlText || "");
+  if (!parsed.ok) {
+    state.curlError = parsed.error;
+    render();
+    return;
+  }
+  state.curlError = "";
+  if (state.builder && state.view.name === "builder") {
+    state.builder.rows = parsed.rows.map((row) => ({ ...row }));
+    if (!String(state.builder.message || "").trim()) state.builder.message = parsed.message;
+    state.builder.error = "";
+    render();
+    return;
+  }
+  openBuilder({
+    existing: {
+      message: parsed.message,
+      outcome: "deny",
+      status: "403",
+      ruleId: "",
+      version: "custom/1",
+      rows: parsed.rows,
+    },
+  });
+}
+
 function onInput(event) {
   const el = event.target;
+  if (el.id === "curl-input") {
+    state.curlText = el.value;
+    state.curlError = "";
+    return;
+  }
   if (el.id === "search") {
     state.query = el.value;
     render();
@@ -1905,6 +2028,11 @@ function onInput(event) {
   }
   if (el.dataset.bind && state.editor?.links) {
     assignBind(linkAt(el), el.dataset.bind, el);
+    if (el.dataset.bind === "variables") {
+      if (alignEditorPhase()) render();
+      else refreshEditor();
+      return;
+    }
     if (el.dataset.rerender) render();
     else refreshEditor();
     return;
@@ -1984,6 +2112,13 @@ function followPiece(piece, doc) {
 
 function onChange(event) {
   const el = event.target;
+  if (el.dataset.action === "select-engine") {
+    const name = el.value || "";
+    if (!clusterEngines.some((item) => item.name === name)) return;
+    clusterEngineName = name;
+    render();
+    return;
+  }
   if (el.dataset.action === "move-rule") {
     const name = el.value;
     el.value = "";
@@ -2566,6 +2701,7 @@ function activate(root) {
     dom.addEventListener("focusout", onFocusOut);
     dom.addEventListener("toggle", onToggle, true);
     byId("file-input")?.addEventListener("change", onFileInput);
+    installSidebarResize(dom);
     activeRoot = dom;
   }
   const embedded = studioEmbedded();

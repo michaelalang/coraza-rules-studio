@@ -13,6 +13,9 @@ export const PLACES = [
   { id: "body", label: "Request body", names: false, token: "REQUEST_BODY", phase: "2" },
   { id: "upload", label: "Upload file name", names: false, token: "FILES_NAMES", phase: "2" },
   { id: "client", label: "Client address", names: false, token: "REMOTE_ADDR", phase: "1" },
+  { id: "response-header", label: "Response header", names: true, nameLabel: "Header name", nameNoun: "header", namePlaceholder: "Content-Type", collection: "RESPONSE_HEADERS", token: "RESPONSE_HEADERS", phase: "3" },
+  { id: "response-status", label: "Response status", names: false, token: "RESPONSE_STATUS", phase: "3" },
+  { id: "response-body", label: "Response body", names: false, token: "RESPONSE_BODY", phase: "4" },
 ];
 
 export const COMPARES = [
@@ -37,6 +40,7 @@ export const BUILDER_EXAMPLES = [
   { id: "parameter", label: "Parameter contains", rows: [{ place: "parameter", scope: "named", name: "", compare: "contains", value: "" }] },
   { id: "cookie", label: "Cookie equals a value", rows: [{ place: "cookie", scope: "named", name: "", compare: "equals", value: "" }] },
   { id: "client", label: "Client address equals", rows: [{ place: "client", scope: "named", name: "", compare: "equals", value: "" }] },
+  { id: "response-body", label: "Response body matches", rows: [{ place: "response-body", scope: "named", name: "", compare: "pattern", value: "" }] },
 ];
 
 const SQLI_TRANSFORMS = ["none", "utf8toUnicode", "urlDecodeUni", "removeNulls"];
@@ -88,6 +92,8 @@ export function valuePlaceholder(row) {
   if (row.compare === "oneof") return row.place === "method" ? "GET POST" : "admin root";
   if (row.compare === "pattern") return "select.+from";
   if (row.place === "path") return "/admin";
+  if (row.place === "response-body") return row.compare === "pattern" ? String.raw`\b(?:\d{4}[ -]?){3}\d{4}\b` : "4111111111111111";
+  if (row.place === "response-status") return "500";
   if (row.place === "method") return "POST";
   if (row.place === "client") return "203.0.113.10";
   if (row.place === "header") return "curl";
@@ -125,6 +131,8 @@ function placePhrase(row) {
   if (place.id === "body") return "the request body";
   if (place.id === "upload") return "an uploaded file name";
   if (place.id === "client") return "the client address";
+  if (place.id === "response-body") return "the response body";
+  if (place.id === "response-status") return "the response status";
   return place.label.toLowerCase();
 }
 
@@ -167,14 +175,111 @@ export function builderSentence(form) {
   return `${verb} if ${clauses.slice(0, -1).join(", ")} and ${clauses.at(-1)}.`;
 }
 
-export function builderPhase(rows) {
-  return (rows || []).some((row) => placeById(row.place).phase === "2") ? "2" : "1";
+const PHASE_RANK = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5 };
+const PHASE_OF = {
+  RESPONSE_BODY: "4",
+  RESPONSE_HEADERS: "3",
+  RESPONSE_HEADERS_NAMES: "3",
+  RESPONSE_STATUS: "3",
+  RESPONSE_PROTOCOL: "3",
+  RESPONSE_CONTENT_TYPE: "3",
+  RESPONSE_CONTENT_LENGTH: "3",
+  REQUEST_BODY: "2",
+  ARGS: "2",
+  ARGS_POST: "2",
+  ARGS_NAMES: "2",
+  ARGS_POST_NAMES: "2",
+  FILES: "2",
+  FILES_NAMES: "2",
+  FILES_SIZES: "2",
+  FILES_TMPNAMES: "2",
+  FILES_COMBINED_SIZE: "2",
+  REQBODY_ERROR: "2",
+  REQBODY_PROCESSOR_ERROR: "2",
+  MULTIPART_STRICT_ERROR: "2",
+  XML: "2",
+};
+
+function collectionOf(token) {
+  const text = String(token || "").trim().replace(/^[&!]+/, "");
+  const colon = text.indexOf(":");
+  return (colon >= 0 ? text.slice(0, colon) : text).toUpperCase();
 }
 
-export function phaseCopy(rows) {
-  return builderPhase(rows) === "2"
-    ? "Checked after the request body arrives, so parameters and uploads can be read."
-    : "Checked as soon as the headers arrive.";
+const PHASE_INFO = [
+  ["1", "Request headers", "Runs before the body is read. The URL, headers, cookies, and query string are available."],
+  ["2", "Request body", "Runs after the request body arrives. Parameters and uploads can be read. The URL and headers are still available."],
+  ["3", "Response headers", "Runs when the response status and headers are ready. The request is still available."],
+  ["4", "Response body", "Runs when the response body is available. Use this to catch a value in the page. The request is still available."],
+  ["5", "Logging", "Runs while the audit log is written. The request cannot be blocked in this phase."],
+];
+
+export function phaseForVariables(variableRaws) {
+  let phase = "1";
+  for (const raw of variableRaws || []) {
+    for (const token of splitVarTokens(String(raw || ""))) {
+      const next = PHASE_OF[collectionOf(token)] || "1";
+      if (PHASE_RANK[next] > PHASE_RANK[phase]) phase = next;
+    }
+  }
+  return phase;
+}
+
+function tooEarlyNote(id, required) {
+  if (PHASE_RANK[required] >= 4 && PHASE_RANK[id] < 4) return "Too early. The response body is not available yet.";
+  if (PHASE_RANK[required] >= 3 && PHASE_RANK[id] < 3) return "Too early. Response headers are not available yet.";
+  if (PHASE_RANK[required] >= 2 && PHASE_RANK[id] < 2) return "Too early. Parameters and the request body are not available yet.";
+  return "Too early for these conditions.";
+}
+
+export function phasePlan(variableRaws, { blocking = true } = {}) {
+  const required = phaseForVariables(variableRaws);
+  const options = PHASE_INFO.map(([id, label, detail]) => {
+    const blocks = id === "5" && blocking;
+    const available = !blocks && PHASE_RANK[id] >= PHASE_RANK[required];
+    let note = "";
+    if (blocks) note = "This phase cannot block. It only writes to the log.";
+    else if (!available) note = tooEarlyNote(id, required);
+    else if (id === required) note = "Earliest phase that can see every condition.";
+    else note = "This phase can also see every condition.";
+    return { id, label, detail, available, note };
+  });
+  const applicable = options.filter((option) => option.available).map((option) => option.id);
+  return { required, applicable, options, needsChoice: applicable.length > 1 };
+}
+
+export function resolvePhase(variableRaws, chosen, chosenFor, { blocking = true } = {}) {
+  const plan = phasePlan(variableRaws, { blocking });
+  const pick = String(chosen || "");
+  const keep = pick && String(chosenFor || "") === plan.required && plan.applicable.includes(pick);
+  return { ...plan, phase: keep ? pick : plan.required };
+}
+
+export function alignRulePhase(links, { picked = false, blocking = true } = {}) {
+  const actions = links?.[0]?.actions;
+  if (!actions) return "";
+  const raws = (links || []).map((link) => link?.variablesRaw || "");
+  const required = phaseForVariables(raws);
+  const plan = resolvePhase(raws, picked ? actions.phase : "", picked ? required : "", { blocking });
+  actions.phase = plan.phase;
+  return plan.phase;
+}
+
+export function builderPhase(rows) {
+  return phaseForVariables((rows || []).map((row) => tokenFor(row)));
+}
+
+export function builderPhasePlan(form) {
+  const rows = form?.rows || [];
+  return resolvePhase(rows.map((row) => tokenFor(row)), form?.phase, form?.phaseFor, { blocking: form?.outcome !== "log" });
+}
+
+export function phaseCopy(rows, form = {}) {
+  const plan = builderPhasePlan({ ...form, rows });
+  const option = plan.options.find((item) => item.id === plan.phase);
+  if (!option) return "";
+  if (plan.needsChoice) return `Phase ${plan.phase}, ${option.label}. ${option.detail} Other phases can also run this rule. Choose one in the form.`;
+  return `Phase ${plan.phase}, ${option.label}. ${option.detail}`;
 }
 
 function tokenFor(row) {
@@ -212,6 +317,7 @@ function transformsFor(row) {
   if (row.compare === "sqli") return [...SQLI_TRANSFORMS];
   if (row.compare === "xss") return [...XSS_TRANSFORMS];
   if (row.compare === "longer") return ["none", "length"];
+  if (row.place === "response-body" && row.compare === "pattern") return ["none", "urlDecodeUni"];
   return ["none"];
 }
 
@@ -274,7 +380,7 @@ export function linksFromBuilder(form, id) {
   const rows = form.rows || [];
   const error = validateRows(rows);
   if (error) return { ok: false, error };
-  const phase = builderPhase(rows);
+  const phase = builderPhasePlan(form).phase;
   const tags = tagsFor(form, rows);
   const starter = emptyActions();
   starter.id = String(form.ruleId || id);
@@ -313,11 +419,11 @@ export function builderPreview(form, id = "1000001") {
   const rows = form.rows || [];
   const readyRows = rows.filter(rowComplete);
   if (!readyRows.length || readyRows.length !== rows.length) {
-    return { ready: false, text: "", phase: phaseCopy(readyRows.length ? readyRows : rows) };
+    return { ready: false, text: "", phase: phaseCopy(readyRows.length ? readyRows : rows, form) };
   }
   const built = linksFromBuilder(form, form.ruleId || id);
   if (!built.ok) return { ready: false, text: "", phase: "" };
-  return { ready: true, text: built.text, phase: phaseCopy(rows) };
+  return { ready: true, text: built.text, phase: phaseCopy(rows, form) };
 }
 
 function sameList(left, right) {
@@ -331,6 +437,10 @@ function compareFromLink(link) {
   if (name === "detectXSS" && sameList(transforms, XSS_TRANSFORMS)) return "xss";
   if (name === "gt" && sameList(transforms, ["none", "length"])) return "longer";
   if (name === "unconditionalMatch" && sameList(transforms, ["none"])) return "present";
+  if (name === "rx" && sameList(transforms, ["none", "urlDecodeUni"])) {
+    const tokens = splitVarTokens(link.variablesRaw || "");
+    if (tokens.length === 1 && collectionOf(tokens[0]) === "RESPONSE_BODY") return "pattern";
+  }
   if (!sameList(transforms, ["none"])) return "";
   if (name === "ipMatch") return (link.operator.arg || "").includes(" ") ? "oneof" : "equals";
   if (name === "streq") return "equals";
@@ -365,6 +475,9 @@ function rowFromToken(token, compare) {
     REQUEST_BODY: "body",
     FILES_NAMES: "upload",
     REMOTE_ADDR: "client",
+    RESPONSE_BODY: "response-body",
+    RESPONSE_STATUS: "response-status",
+    RESPONSE_HEADERS: "response-header",
   };
   if (plain[token]) {
     const place = placeById(plain[token]);
@@ -382,6 +495,7 @@ function rowFromToken(token, compare) {
     ARGS: "parameter",
     ARGS_GET: "query-parameter",
     ARGS_POST: "body-parameter",
+    RESPONSE_HEADERS: "response-header",
   }[collection];
   if (!namedPlace || !name) return null;
   if (missing !== (compare === "missing")) return null;
@@ -432,6 +546,8 @@ export function builderFromLinks(links) {
     ruleId: first.id || "",
     version: first.ver || "custom/1",
     tags: [...(first.tags || [])],
+    phase: first.phase || "",
+    phaseFor: phaseForVariables(links.map((link) => link.variablesRaw || "")),
     rows: parsed.map((item) => item.row),
   };
 }

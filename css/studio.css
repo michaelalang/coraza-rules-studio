@@ -220,6 +220,94 @@
   display: inline-flex;
 }
 
+.studio-nav-block {
+  margin: 0.75rem 0.5rem 0;
+  padding: 0.35rem 0.35rem 0.5rem;
+  border: 1px solid var(--pf-t--global--border--color--default);
+  border-radius: var(--pf-t--global--border--radius--medium, 0.5rem);
+  background: var(--pf-t--global--background--color--primary--default);
+}
+
+.studio-nav-block--loose {
+  margin-top: 1rem;
+  border-style: dashed;
+  background: var(--pf-t--global--background--color--secondary--default);
+}
+
+.studio-nav-block--tool {
+  margin-top: 0.75rem;
+  background: var(--pf-t--global--background--color--secondary--default);
+}
+
+.studio-nav-block__label {
+  margin: 0.15rem 0.45rem 0.35rem;
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.studio-nav-block > .pf-v6-c-nav__list {
+  margin: 0;
+}
+
+.studio-sidebar-resize {
+  display: none;
+}
+
+@media (min-width: 75rem) {
+  .pf-v6-c-page > .pf-v6-c-page__sidebar {
+    position: relative;
+  }
+
+  .studio-sidebar-resize {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 4;
+    display: block;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .studio-sidebar-resize:hover,
+  .studio-sidebar-resize.is-dragging {
+    background: var(--pf-t--global--border--color--brand--default, #06c);
+  }
+}
+
+.pf-v6-c-page.is-resizing-sidebar,
+.pf-v6-c-page.is-resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.studio-engine-pick {
+  display: flex;
+  flex: 1 1 16rem;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 12rem;
+  max-width: 100%;
+}
+
+.studio-engine-pick__label {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.studio-engine-pick .pf-v6-c-form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.studio-engine-pick select {
+  width: 100%;
+}
+
 .studio-mode {
   display: flex;
   flex-wrap: wrap;
@@ -752,6 +840,19 @@ label.pf-v6-c-label {
   display: flex;
   align-items: center;
   gap: var(--pf-t--global--spacer--sm);
+}
+
+.studio-phase-card.is-disabled {
+  opacity: 0.72;
+}
+
+.studio-phase-card.is-disabled .pf-v6-c-card__body {
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+.pf-v6-c-card.pf-m-selected.studio-card {
+  outline: 2px solid var(--pf-t--global--border--color--brand--default, #06c);
+  outline-offset: 2px;
 }
 
 .studio-status {
