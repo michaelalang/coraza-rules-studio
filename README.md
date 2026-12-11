@@ -66,6 +66,10 @@ An empty source is removed from the workspace and from every RuleSet. Unsaved ed
 ### Rulesets page
 ![Rulesets ordering and listing page](pictures/rulesets.png)
 
+### Search context
+![Search for context in all rules](pictures/search.png)
+
+
 ## Tests
 
 17 parser tests and 5 builder tests, last run green, including:
