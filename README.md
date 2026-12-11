@@ -7,9 +7,9 @@ Rule Studio is a no-build vanilla ESM UI in `rules-studio/` for authoring Coraza
 Both images build from this branch. `Dockerfile.standalone` serves the studio and the cluster proxy. `Dockerfile.console` serves the OpenShift console plugin and the studio page that the console mounts.
 
 ```sh
-podman build -f Dockerfile.standalone -t quay.io/rhn_support_milang/rules-studio:v0.0.3
-podman build -f Dockerfile.console -t quay.io/rhn_support_milang/rules-studio:v0.0.3-ocp
-podman run -d --name rules-studio --rm --replace -p 8080:8080 quay.io/rhn_support_milang/rules-studio:v0.0.3
+podman build -f Dockerfile.standalone -t quay.io/rhn_support_milang/rules-studio:v0.0.5
+podman build -f Dockerfile.console -t quay.io/rhn_support_milang/rules-studio:v0.0.5-ocp
+podman run -d --name rules-studio --rm --replace -p 8080:8080 quay.io/rhn_support_milang/rules-studio:v0.0.5
 ```
 
 ## Layout
