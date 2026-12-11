@@ -1,0 +1,13 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: Engine
+metadata:
+  name: learning-mode
+  namespace: developer
+spec:
+  failurePolicy: fail
+  ruleSet:
+    name: learning-ruleset
+  target:
+    name: application-gateway
+    provider: Istio
+    type: Gateway

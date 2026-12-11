@@ -1,0 +1,77 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: response-953-data-leakages-php
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n# Skip all\
+    \ rules if RESPONSE_BODY is compressed.\nSecRule RESPONSE_HEADERS:Content-Encoding\
+    \ \"@pm gzip compress deflate br zstd\" \\\n    \"id:953010,\\\n    phase:4,\\\
+    \n    pass,\\\n    nolog,\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-PHP',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:953011,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:953012,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n#\n# -=[ PHP Error Message Leakage\
+    \ ]=-\n#\nSecRule RESPONSE_BODY \"@pmFromFile php-errors.data\" \\\n    \"id:953100,\\\
+    \n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'PHP Information\
+    \ Leakage',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-php',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-PHP',\\\n    tag:'capec/1000/118/116',\\\n\
+    \    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\
+    \n\n#\n# -=[ PHP source code leakage ]=-\n#\n# Detect some common PHP keywords\
+    \ in output.\n#\nSecRule RESPONSE_BODY \"@rx (?:\\b(?:f(?:tp_(?:nb_)?f?(?:ge|pu)t|get(?:s?s|c)|scanf|write|open|read)|gz(?:(?:encod|writ)e|compress|open|read)|s(?:ession_start|candir)|read(?:(?:gz)?file|dir)|move_uploaded_file|(?:proc_|bz)open|call_user_func)|\\\
+    $_(?:(?:pos|ge)t|session))\\b\" \\\n    \"id:953110,\\\n    phase:4,\\\n    block,\\\
+    \n    capture,\\\n    t:none,\\\n    msg:'PHP source code leakage',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-php',\\\n    tag:'platform-multi',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-PHP',\\\
+    \n    tag:'capec/1000/118/116',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\n\n\
+    # Detect the presence of the PHP open tag \"<? \", \"<?= \" or \"<?php \" in output.\n\
+    #\n# To prevent false positives (due to the short \"<?\" sequences), we also include,\n\
+    # the space after it in an attempt to stop alerts in binary output.\n# And we\
+    \ make it case insensitive.\n#\nSecRule RESPONSE_BODY \"@rx (?i)<\\?(?:=|php)?\\\
+    s+\" \\\n    \"id:953120,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n  \
+    \  t:none,\\\n    msg:'PHP source code leakage',\\\n    logdata:'Matched Data:\
+    \ %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-php',\\\n    tag:'platform-multi',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-PHP',\\\
+    \n    tag:'capec/1000/118/116',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\n\n\n\
+    SecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:953013,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:953014,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n#\n# -=[ PHP Error Message Leakage ]=-\n\
+    #\n# This is a stricter sibling of rule 953100.\n# This stricter sibling checks\
+    \ for additional error messages which has a higher chance to appear in common\
+    \ language and uses regular\n# expressions to reduce false positives where possible.\n\
+    #\n# Regular expression generated from regex-assembly/953101.ra.\n# To update\
+    \ the regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 953101\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)Empty string|F(?:ile size is|reeing memory)|Header (?:name )?\\\"\
+    |Invalid date|No active class|(?:Out of memor|cannot be empt)y|Pa(?:ir level|ssword\
+    \ is too long)|Re(?:ading file|starting!)|S(?:ession is not active|tatic function\\\
+    b)|T(?:elling\\.\\.\\.|he function\\b)|(?:Unknown reas|invalid opti)on|e(?:mpty\
+    \ password|rror reading)\" \\\n    \"id:953101,\\\n    phase:4,\\\n    block,\\\
+    \n    capture,\\\n    t:none,\\\n    msg:'PHP Information Leakage',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-php',\\\n    tag:'platform-multi',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/2',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-PHP',\\\
+    \n    tag:'capec/1000/118/116',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl2=+%{tx.error_anomaly_score}'\"\n\n\n\
+    SecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:953015,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:953016,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:953017,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:953018,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-953-DATA-LEAKAGES-PHP\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-RESPONSE-953-DATA-LEAKAGES-PHP\"\n"

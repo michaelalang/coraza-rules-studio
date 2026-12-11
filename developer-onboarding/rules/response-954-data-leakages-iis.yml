@@ -1,0 +1,78 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: response-954-data-leakages-iis
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n# Skip all\
+    \ rules if RESPONSE_BODY is compressed.\nSecRule RESPONSE_HEADERS:Content-Encoding\
+    \ \"@pm gzip compress deflate br zstd\" \\\n    \"id:954010,\\\n    phase:4,\\\
+    \n    pass,\\\n    nolog,\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-IIS',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:954011,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:954012,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n# IIS default location\n# This rule\
+    \ has a stricter sibling 954101, which also detects the path, but without the\
+    \ drive letter.\nSecRule RESPONSE_BODY \"@rx (?i)[a-z]:[\\x5c/]inetpub\\b\" \\\
+    \n    \"id:954100,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'Disclosure of IIS install location',\\\n    logdata:'Matched Data:\
+    \ %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-iis',\\\n    tag:'platform-windows',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-IIS',\\\n    tag:'capec/1000/118/116',\\\n\
+    \    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\
+    \n\nSecRule RESPONSE_BODY \"@rx (?:Microsoft OLE DB Provider for SQL Server(?:</font>.{1,20}?error\
+    \ '800(?:04005|40e31)'.{1,40}?Timeout expired| \\(0x80040e31\\)<br>Timeout expired<br>)|<h1>internal\
+    \ server error</h1>.*?<h2>part of the server has crashed or it has a configuration\
+    \ error\\.</h2>|cannot connect to the server: timed out)\" \\\n    \"id:954110,\\\
+    \n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'Application\
+    \ Availability Error',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-iis',\\\
+    \n    tag:'platform-windows',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-IIS',\\\n    tag:'capec/1000/118/116',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\
+    \n\n#\n# IIS Errors leakage\n#\nSecRule RESPONSE_BODY \"@pmFromFile iis-errors.data\"\
+    \ \\\n    \"id:954120,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'IIS Information Leakage',\\\n    logdata:'Matched Data: %{TX.0} found\
+    \ within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-iis',\\\n    tag:'platform-windows',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-IIS',\\\
+    \n    tag:'capec/1000/118/116',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\n\n\n\
+    SecRule RESPONSE_STATUS \"!@rx ^404$\" \\\n    \"id:954130,\\\n    phase:4,\\\n\
+    \    block,\\\n    capture,\\\n    t:none,\\\n    msg:'IIS Information Leakage',\\\
+    \n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n  \
+    \  tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-iis',\\\
+    \n    tag:'platform-windows',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-IIS',\\\n    tag:'capec/1000/118/116',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\n    chain\"\n    SecRule\
+    \ RESPONSE_BODY \"@rx \\bServer Error in.{0,50}?\\bApplication\\b\" \\\n     \
+    \   \"capture,\\\n        t:none,\\\n        setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\
+    \n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:954013,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:954014,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n# This rule is a stricter sibling of rule\
+    \ 954100, which also detects the path but must start with a\n# drive letter.\n\
+    # IIS default location\nSecRule RESPONSE_BODY \"@rx (?i)[\\x5c/]inetpub\\b\" \\\
+    \n    \"id:954101,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'Disclosure of IIS install location',\\\n    logdata:'Matched Data:\
+    \ %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-iis',\\\n    tag:'platform-windows',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/2',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-IIS',\\\n    tag:'capec/1000/118/116',\\\n\
+    \    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\n    setvar:'tx.outbound_anomaly_score_pl2=+%{tx.error_anomaly_score}'\"\
+    \n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:954015,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:954016,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:954017,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:954018,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-954-DATA-LEAKAGES-IIS\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-RESPONSE-954-DATA-LEAKAGES-IIS\"\n"

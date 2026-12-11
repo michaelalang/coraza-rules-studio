@@ -1,0 +1,50 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: response-956-data-leakages-ruby
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n# Skip all\
+    \ rules if RESPONSE_BODY is compressed.\nSecRule RESPONSE_HEADERS:Content-Encoding\
+    \ \"@pm gzip compress deflate br zstd\" \\\n    \"id:956010,\\\n    phase:4,\\\
+    \n    pass,\\\n    nolog,\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-RUBY',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:956011,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:956012,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n#\n# -=[ RUBY Error Message Leakage\
+    \ ]=-\n#\nSecRule RESPONSE_BODY \"@pmFromFile ruby-errors.data\" \\\n    \"id:956100,\\\
+    \n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'RUBY Information\
+    \ Leakage',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-ruby',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-RUBY',\\\n    tag:'capec/1000/118/116',\\\n\
+    \    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.error_anomaly_score}'\"\
+    \n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:956013,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:956014,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \n\n\n# Detect the presence of the Ruby ERB templates \"<%\", \"<%= \" and slim\
+    \ interpolation \"#{}\" in output.\n#\n# To prevent false positives (due to the\
+    \ short \"<%\" sequences), we also check for [#=\\s] after an opening tag.\n#\n\
+    # This rule is placed at PL-2 since it also matches common templating format with\
+    \ various JavaScript templating engines.\n#\nSecRule RESPONSE_BODY \"@rx (?i)(?:<%[=#\\\
+    s]|#\\{[^}]+\\})\" \\\n    \"id:956110,\\\n    phase:4,\\\n    block,\\\n    capture,\\\
+    \n    t:none,\\\n    msg:'Ruby source code leakage',\\\n    logdata:'Matched Data:\
+    \ %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-ruby',\\\n    tag:'platform-multi',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/2',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-RUBY',\\\
+    \n    tag:'capec/1000/118/116',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'ERROR',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl2=+%{tx.error_anomaly_score}'\"\n\n\
+    SecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:956015,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:956016,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:956017,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:956018,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-RESPONSE-956-DATA-LEAKAGES-RUBY\"\n"

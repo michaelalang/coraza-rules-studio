@@ -1,0 +1,11 @@
+apiVersion: v1
+data:
+  increase-limits.conf: 'LimitRequestFieldSize 16384000
+
+    LimitRequestFields 150000
+
+    LimitRequestLine 16384000'
+immutable: false
+kind: ConfigMap
+metadata:
+  name: apache-limits

@@ -1,0 +1,30 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: base-rules-learning
+  namespace: developer
+spec:
+  rules: "SecRuleEngine DetectionOnly\nSecRequestBodyAccess On\nSecRequestBodyLimit\
+    \ 131072\nSecRequestBodyInMemoryLimit 131072\nSecRequestBodyLimitAction Reject\n\
+    SecResponseBodyAccess On\nSecResponseBodyMimeType text/plain text/html text/xml\
+    \ application/json\n# SecRequestBodyJsonDepthLimit directive requires Coraza 3.4.0\
+    \ on WASM Plugin and it is not supported yet\n# SecRequestBodyJsonDepthLimit 1024\n\
+    SecResponseBodyLimit 524288\nSecResponseBodyLimitAction ProcessPartial\nSecAuditEngine\
+    \ RelevantOnly\nSecDefaultAction \"phase:1,log,auditlog,pass\"\nSecDefaultAction\
+    \ \"phase:2,log,auditlog,pass\"\nSecDefaultAction \"phase:3,log,auditlog,pass\"\
+    \nSecDefaultAction \"phase:4,log,auditlog,pass\"\nSecRule REQUEST_HEADERS:Content-Type\
+    \ \"^(?:application(?:/soap\\+|/)|text/)xml\" \\\n \"id:200000,\\\n phase:1,\\\
+    \n t:none,t:lowercase,\\\n pass,\\\n nolog,\\\n ctl:requestBodyProcessor=XML\"\
+    \nSecRule REQUEST_HEADERS:Content-Type \"^application/json\" \\\n \"id:200001,\\\
+    \n phase:1,\\\n t:none,t:lowercase,\\\n pass,\\\n nolog,\\\n ctl:requestBodyProcessor=JSON\"\
+    \nSecRule REQUEST_HEADERS:Content-Type \"^application/[a-z0-9.-]+\\+json\" \\\n\
+    \ \"id:200006,\\\n phase:1,\\\n t:none,t:lowercase,\\\n pass,\\\n nolog,\\\n ctl:requestBodyProcessor=JSON\"\
+    \nSecRule REQBODY_ERROR \"!@eq 0\" \\\n \"id:200002,\\\n phase:2,\\\n t:none,\\\
+    \n log,\\\n deny,\\\n status:400,\\\n msg:'Failed to parse request body.',\\\n\
+    \ logdata:'%{reqbody_error_msg}',\\\n severity:2\"\nSecRule MULTIPART_STRICT_ERROR\
+    \ \"!@eq 0\" \\\n \"id:200003,\\\n phase:2,\\\n t:none,\\\n log,\\\n deny,\\\n\
+    \ status:400,\\\n msg:'Multipart request body failed strict validation.'\"\nSecAction\
+    \ \\\n \"id:900120,\\\n phase:1,\\\n pass,\\\n t:none,\\\n nolog,\\\n tag:'OWASP_CRS',\\\
+    \n ver:'OWASP_CRS/4.28.0',\\\n setvar:tx.early_blocking=1\"\nSecAction \\\n \"\
+    id:900990,\\\n phase:1,\\\n pass,\\\n t:none,\\\n nolog,\\\n tag:'OWASP_CRS',\\\
+    \n ver:'OWASP_CRS/4.28.0',\\\n setvar:tx.crs_setup_version=4280\"\n"

@@ -1,0 +1,78 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-943-application-attack-session-fixation
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n\n\nSecRule\
+    \ TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:943011,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:943012,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n#\n# Session fixation\n#\n# -=[ References\
+    \ ]=-\n# http://projects.webappsec.org/Session-Fixation\n# http://projects.webappsec.org/w/page/13246960/Session%20Fixation\n\
+    # http://capec.mitre.org/data/definitions/61.html\n#\n# Regular expression generated\
+    \ from regex-assembly/943100.ra.\n# To update the regular expression run the following\
+    \ shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 943100\n#\nSecRule REQUEST_COOKIES|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|XML:/*|XML://@*\
+    \ \"@rx (?i)\\.cookie\\b.*?;[^0-9A-Z_a-z]*?(?:expires|domain)[^0-9A-Z_a-z]*?=|\\\
+    bhttp-equiv[^0-9A-Z_a-z]+set-cookie\\b\" \\\n    \"id:943100,\\\n    phase:2,\\\
+    \n    block,\\\n    capture,\\\n    t:none,t:urlDecodeUni,\\\n    msg:'Possible\
+    \ Session Fixation Attack: Setting Cookie Values in HTML',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-fixation',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-SESSION-FIXATION',\\\
+    \n    tag:'capec/1000/225/21/593/61',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.session_fixation_score=+%{tx.critical_anomaly_score}',\\\n  \
+    \  setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\n\n\n\
+    # Regular expression generated from regex-assembly/943110.ra.\n# To update the\
+    \ regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 943110\n#\nSecRule ARGS_NAMES\
+    \ \"@rx ^(?:json\\.)?(?:j(?:se(?:ssionid|rvsession)|wsession)|(?:asp(?:\\.net_)?session|zend_session_)id|p(?:hpsessi(?:on|d)|lay_session)|(?:(?:w(?:eblogic|l)|rack\\\
+    .|laravel_)sessio|(?:next-auth\\.session-|meteor_login_)toke)n|s(?:(?:ession[\\\
+    -_]?|ails\\.s)id|hiny-token)|_(?:session_id|(?:(?:flask|rails)_sessio|_(?:secure|host)-next-auth\\\
+    .session-toke)n)|c(?:f(?:s?id|token)|onnect\\.sid|akephp|i_session)|koa[\\.:]sess)$\"\
+    \ \\\n    \"id:943110,\\\n    phase:2,\\\n    block,\\\n    capture,\\\n    t:none,t:lowercase,\\\
+    \n    msg:'Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain\
+    \ Referer',\\\n    logdata:'Matched Data: %{TX.0} found within %{TX.943110_MATCHED_VAR_NAME}:\
+    \ %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-multi',\\\n    tag:'attack-fixation',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-SESSION-FIXATION',\\\n   \
+    \ tag:'capec/1000/225/21/593/61',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.943110_matched_var_name=%{matched_var_name}',\\\n    chain\"\n\
+    \    SecRule REQUEST_HEADERS:Referer \"@rx ^(?:ht|f)tps?://(.*?)/\" \\\n     \
+    \   \"capture,\\\n        chain\"\n        SecRule TX:1 \"!@endsWith %{request_headers.host}\"\
+    \ \\\n            \"setvar:'tx.session_fixation_score=+%{tx.critical_anomaly_score}',\\\
+    \n            setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n# Regular expression generated from regex-assembly/943120.ra.\n# To update\
+    \ the regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 943120\n#\nSecRule ARGS_NAMES\
+    \ \"@rx ^(?:json\\.)?(?:j(?:se(?:ssionid|rvsession)|wsession)|(?:asp(?:\\.net_)?session|session[\\\
+    -_]?)id|phpsessi(?:on|d)|(?:weblogic|laravel_)session|_(?:session_id|flask_session)|c(?:f(?:s?id|token)|onnect\\\
+    .sid))$\" \\\n    \"id:943120,\\\n    phase:2,\\\n    block,\\\n    capture,\\\
+    \n    t:none,t:lowercase,\\\n    msg:'Possible Session Fixation Attack: SessionID\
+    \ Parameter Name with No Referer',\\\n    logdata:'Matched Data: %{TX.0} found\
+    \ within %{TX.943120_MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-fixation',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-SESSION-FIXATION',\\\
+    \n    tag:'capec/1000/225/21/593/61',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.943120_matched_var_name=%{matched_var_name}',\\\n    chain\"\n\
+    \    SecRule &REQUEST_HEADERS:Referer \"@eq 0\" \\\n        \"setvar:'tx.session_fixation_score=+%{tx.critical_anomaly_score}',\\\
+    \n        setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:943013,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:943014,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 3\" \"id:943015,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:943016,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:943017,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:943018,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION\"\n"

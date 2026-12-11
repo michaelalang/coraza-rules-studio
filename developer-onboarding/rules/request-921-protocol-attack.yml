@@ -1,0 +1,264 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-921-protocol-attack
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n\n\nSecRule\
+    \ TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:921011,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:921012,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n#\n# -=[ HTTP Request Smuggling ]=-\n\
+    #\n# [ Rule Logic ]\n# This rule looks for a HTTP / WEBDAV method name in combination\
+    \ with the word http/\\d or a CR/LF character.\n# This would point to an attempt\
+    \ to inject a 2nd request into the request, thus bypassing\n# tests carried out\
+    \ on the primary request.\n#\n# [ References ]\n# http://projects.webappsec.org/HTTP-Request-Smuggling\n\
+    #\n# Regular expression generated from regex-assembly/921110.ra.\n# To update\
+    \ the regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 921110\n#\nSecRule ARGS_NAMES|ARGS|REQUEST_BODY|XML:/*|XML://@*\
+    \ \"@rx (?:get|p(?:(?:os|u)t|atch|rop(?:find|atch))|head|options|co(?:nnect|py)|delete|trac[ek]|m(?:kcol|ove)|(?:un)?lock)[\\\
+    s\\x0b]+[^\\s\\x0b]+[\\s\\x0b]+http/[0-9]\" \\\n    \"id:921110,\\\n    phase:2,\\\
+    \n    block,\\\n    capture,\\\n    t:none,t:htmlEntityDecode,t:lowercase,\\\n\
+    \    msg:'HTTP Request Smuggling Attack',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/210/272/220/33',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n#\n# -=[ HTTP Response Splitting ]=-\n#\n# [ Rule Logic ]\n# These rules look\
+    \ for Carriage Return (CR) %0d and Linefeed (LF) %0a characters.\n# These characters\
+    \ may cause problems if the data is returned in a response header and\n# may be\
+    \ interpreted by an intermediary proxy server and treated as two separate\n# responses.\n\
+    #\n# [ References ]\n# http://projects.webappsec.org/HTTP-Response-Splitting\n\
+    #\n# Regular expression generated from regex-assembly/921120.ra.\n# To update\
+    \ the regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 921120\n#\nSecRule REQUEST_COOKIES|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|XML:/*|XML://@*\
+    \ \"@rx [\\n\\r][^0-9A-Z_a-z]*?(?:content-(?:type|length)|set-cookie|location):[\\\
+    s\\x0b]*[0-9A-Z_a-z]\" \\\n    \"id:921120,\\\n    phase:2,\\\n    block,\\\n\
+    \    capture,\\\n    t:none,t:lowercase,\\\n    msg:'HTTP Response Splitting Attack',\\\
+    \n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-protocol',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\n    tag:'capec/1000/210/272/220/34',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\n\n\
+    \nSecRule REQUEST_COOKIES|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|XML:/*|XML://@*\
+    \ \"@rx (?:\\bhttp/\\d|<(?:html|meta)\\b)\" \\\n    \"id:921130,\\\n    phase:2,\\\
+    \n    block,\\\n    capture,\\\n    t:none,t:htmlEntityDecode,t:lowercase,\\\n\
+    \    msg:'HTTP Response Splitting Attack',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/210/272/220/34',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n#\n# -=[ HTTP Header Injection ]=-\n#\n# [ Rule Logic ]\n# These rules look\
+    \ for Carriage Return (CR) %0d and Linefeed (LF) %0a characters,\n# on their own\
+    \ or in combination with header field names.\n# These characters may cause problems\
+    \ if the data is returned in a response header\n# and interpreted by the client.\n\
+    # The rules are similar to rules defending against the HTTP Request Splitting\
+    \ and\n# Request Smuggling rules.\n#\n# [ References ]\n# https://en.wikipedia.org/wiki/HTTP_header_injection\n\
+    #\n\n\n# Detect newlines in argument names.\n# Checking for GET arguments has\
+    \ been moved to paranoia level 2 (921151)\n# in order to mitigate possible false\
+    \ positives.\n#\n# This rule is also triggered by the following exploit(s):\n\
+    # [ SAP CRM Java vulnerability CVE-2018-2380 - Exploit tested: https://www.exploit-db.com/exploits/44292\
+    \ ]\n#\nSecRule ARGS_NAMES \"@rx [\\n\\r]\" \\\n    \"id:921150,\\\n    phase:2,\\\
+    \n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'HTTP Header Injection\
+    \ Attack via payload (CR/LF detected)',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/210/272/220/33',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n# Regular expression generated from regex-assembly/921160.ra.\n# To update\
+    \ the regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 921160\n#\nSecRule ARGS_GET_NAMES|ARGS_GET\
+    \ \"@rx [\\n\\r]+(?:[\\s\\x0b]|location|re(?:fresh|mote-(?:ip|addr))|(?:set-)?cookie|forwarded-(?:(?:fo|serve)r|host)|host|via|originating-IP|x-(?:forwarded-(?:(?:fo|serve)r|host)|host|via|remote-(?:ip|addr)|originating-IP))[\\\
+    s\\x0b]*:\" \\\n    \"id:921160,\\\n    phase:1,\\\n    block,\\\n    capture,\\\
+    \n    t:none,t:lowercase,\\\n    msg:'HTTP Header Injection Attack via payload\
+    \ (CR/LF and header-name detected)',\\\n    logdata:'Matched Data: %{TX.0} found\
+    \ within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/210/272/220/33',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n# -=[ HTTP Splitting ]=-\n#\n# This rule detect \\n or \\r in the REQUEST\
+    \ FILENAME\n# Reference: https://wiki.owasp.org/index.php/Testing_for_HTTP_Splitting/Smuggling_(OTG-INPVAL-016)\n\
+    # Reference: https://owasp.org/www-project-web-security-testing-guide/assets/archive/OWASP_Testing_Guide_v4.pdf\n\
+    #\nSecRule REQUEST_FILENAME \"@rx [\\n\\r]\" \\\n    \"id:921190,\\\n    phase:1,\\\
+    \n    block,\\\n    capture,\\\n    t:none,t:urlDecodeUni,\\\n    msg:'HTTP Splitting\
+    \ (CR/LF in request filename detected)',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/210/272/220/34',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n#\n# -=[ LDAP Injection ]=-\n#\n# [ Rule Logic ]\n#\n# This is a rule trying\
+    \ to prevent LDAP injection. It is based on a BlackHat presentation by Alonso\
+    \ Parada\n# and regex writing by Denis Kolegov.\n#\n# [ References ]\n# * https://www.blackhat.com/presentations/bh-europe-08/Alonso-Parada/Whitepaper/bh-eu-08-alonso-parada-WP.pdf\n\
+    # * https://www.sonarsource.com/blog/joomla-takeover-in-20-seconds-with-ldap-injection-cve-2017-14596/\n\
+    # * https://github.com/SpiderLabs/owasp-modsecurity-crs/issues/276#issue-126581660\n\
+    \n# Regular expression generated from regex-assembly/921200.ra.\n# To update the\
+    \ regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 921200\n#\nSecRule REQUEST_COOKIES|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|XML:/*|XML://@*\
+    \ \"@rx ^[^!&\\(\\):<>\\|~]*\\)[\\s\\x0b]*(?:\\((?:[^!&\\(\\),<->\\|~]+[<>~]?=|[\\\
+    s\\x0b]*[!&\\|][\\s\\x0b]*[\\(\\)]?[\\s\\x0b]*)|\\)[\\s\\x0b]*\\([\\s\\x0b]*[!&\\\
+    |][\\s\\x0b]*|[!&\\|][\\s\\x0b]*\\([^!&\\(\\),<->\\|~]+[<>~]?=[^!&\\(\\):<>\\\
+    |~]*)\" \\\n    \"id:921200,\\\n    phase:2,\\\n    block,\\\n    capture,\\\n\
+    \    t:none,t:htmlEntityDecode,\\\n    msg:'LDAP Injection Attack',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-ldap',\\\n    tag:'platform-multi',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\n    tag:'capec/1000/152/248/136',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n#\n# -=[ Body Processor Bypass ]=-\n#\n# [ Rule Logic ]\n#\n# This rule intends\
+    \ to detect content types in the Content-Type header outside of the actual content\
+    \ type declaration.\n# This prevents bypasses targeting the Modsecurity recommended\
+    \ rules controlling which body processor is used.\n#\n# Regular expression generated\
+    \ from regex-assembly/921421.ra.\n# To update the regular expression run the following\
+    \ shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 921421\n#\nSecRule REQUEST_HEADERS:Content-Type\
+    \ \"@rx ^[^\\s\\x0b,;]+[\\s\\x0b,;].*?(?:application/(?:.+\\+)?json|(?:application/(?:soap\\\
+    +)?|text/)xml)\" \\\n    \"id:921421,\\\n    phase:1,\\\n    block,\\\n    capture,\\\
+    \n    t:none,t:lowercase,\\\n    msg:'Content-Type header: Dangerous content type\
+    \ outside the mime type declaration',\\\n    logdata:'Matched Data: %{TX.0} found\
+    \ within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/255/153',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\n\n\
+    \n#\n# Rule against CVE-2021-40438:\n# A crafted request uri-path can cause mod_proxy\
+    \ to forward the request to an origin server choosen by the remote user.\n# This\
+    \ issue affects Apache HTTP Server 2.4.48 and earlier.\n# GET /?unix:AAAAAAAAAAAAA|http://coreruleset.org/\n\
+    #\nSecRule REQUEST_URI_RAW \"@rx unix:[^|]*\\|\" \\\n    \"id:921240,\\\n    phase:1,\\\
+    \n    block,\\\n    capture,\\\n    t:none,t:urlDecodeUni,t:lowercase,\\\n   \
+    \ msg:'mod_proxy attack attempt detected',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-apache',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/210/272/220/33',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\n\n\
+    \n# Detection for old V1 cookie format from RFC 2109.\n#\n# This has been abused\
+    \ by the cookie sandwich technique, in diverse issues affecting Apache Tomcat,\
+    \ Python, and maybe others.\n# RFC 6265 deprecated and replaced RFCs 2109 and\
+    \ 2965.\n# It completely removed \"$Version\", meaning user agents and servers\
+    \ no longer use this attribute.\n# See:\n# - https://portswigger.net/research/stealing-httponly-cookies-with-the-cookie-sandwich-technique\n\
+    # - https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-%28v2.x%29#seccookieformat\n\
+    \n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:921013,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:921014,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n\n# Detect newlines in GET argument values.\n\
+    # These may point to a HTTP header injection attack, but can also sometimes\n\
+    # occur in benign query parameters.\n#\n# See also: rule 921140, 921150\n#\nSecRule\
+    \ ARGS_GET \"@rx [\\n\\r]\" \\\n    \"id:921151,\\\n    phase:1,\\\n    block,\\\
+    \n    capture,\\\n    t:none,\\\n    msg:'HTTP Header Injection Attack via payload\
+    \ (CR/LF detected)',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}:\
+    \ %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\n    tag:'paranoia-level/2',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\n    tag:'capec/1000/210/272/220/33',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl2=+%{tx.critical_anomaly_score}'\"\n\n\
+    #\n# -=[ Body Processor Bypass ]=-\n#\n# [ Rule Logic ]\n#\n# This rule intends\
+    \ to detect content types in the Content-Type header outside of the actual content\
+    \ type declaration.\n#\n# [ References ]\n# * See rule 921422\n#\n# Regular expression\
+    \ generated from regex-assembly/921422.ra.\n# To update the regular expression\
+    \ run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 921422\n#\nSecRule REQUEST_HEADERS:Content-Type\
+    \ \"@rx ^[^\\s\\x0b,;]+[\\s\\x0b,;].*?\\b(?:((?:tex|multipar)t|application)|((?:audi|vide)o|image|cs[sv]|(?:vn|relate)d|p(?:df|lain)|json|(?:soa|cs)p|x(?:ml|-www-form-urlencoded)|form-data|x-amf|(?:octe|repor)t|stream)|([\\\
+    +/]))\\b\" \\\n    \"id:921422,\\\n    phase:1,\\\n    block,\\\n    capture,\\\
+    \n    t:none,t:lowercase,\\\n    msg:'Content-Type header: Dangerous content type\
+    \ outside the mime type declaration',\\\n    logdata:'Matched Data: %{TX.0} found\
+    \ within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/2',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/255/153',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl2=+%{tx.critical_anomaly_score}'\"\n\n\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:921015,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:921016,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n#\n\n# Forbid Request Range Header\n#\n\
+    # It is possible abuse the HTTP Request Range Header to leak error pages\n# and\
+    \ other information in very small snippets.\n# The easiest way to fight this is\
+    \ to deny the use of this header.\n# This is a viable option since the header\
+    \ is only used in rare circumstances\n# anymore.\n# If it is necessary to use\
+    \ it in a certain setup, then it is best to\n# create a rule exclusion for a given\
+    \ URI and this rule ID as a workaround.\n#\nSecRule &REQUEST_HEADERS:Range \"\
+    @gt 0\" \\\n    \"id:921230,\\\n    phase:1,\\\n    block,\\\n    t:none,\\\n\
+    \    msg:'HTTP Range Header detected',\\\n    logdata:'Matched Data: Header %{MATCHED_VAR_NAME}:\
+    \ %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\n    tag:'paranoia-level/3',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\n    tag:'capec/1000/210/272/220',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.inbound_anomaly_score_pl3=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n# -=[ HTTP Parameter Pollution ]=-\n#\n# [ Rule Logic ]\n# These rules look\
+    \ for multiple parameters with the same name.\n# 921170 counts the occurrences\
+    \ of the individual parameters.\n# 921180 checks if any counter is > 1.\n#\n#\
+    \ One HPP attack vector is to try evade signature filters by distributing the\n\
+    # attack payload across multiple parameters with the same name.\n# This works\
+    \ as many security devices only apply signatures to individual\n# parameter payloads,\
+    \ however the back-end web application may (in the case\n# of ASP.NET) consolidate\
+    \ all of the payloads into one thus making the\n# attack payload active.\n#\n\
+    # This rule is not compatible with application endpoints that accept this\n# kind\
+    \ of input: /foo.php?test[]=1&test[]=2\n#\n# [ References ]\n# http://tacticalwebappsec.blogspot.com/2009/05/http-parameter-pollution.html\n\
+    # https://capec.mitre.org/data/definitions/460.html\n#\nSecRule ARGS_NAMES \"\
+    @rx .\" \\\n    \"id:921170,\\\n    phase:2,\\\n    pass,\\\n    nolog,\\\n  \
+    \  tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-protocol',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/152/137/15/460',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    setvar:'TX.paramcounter_%{MATCHED_VAR_NAME}=+1'\"\
+    \n\nSecRule TX:/paramcounter_.*/ \"@gt 1\" \\\n    \"id:921180,\\\n    phase:2,\\\
+    \n    block,\\\n    msg:'HTTP Parameter Pollution (%{MATCHED_VAR_NAME})',\\\n\
+    \    logdata:'Matched Data: %{MATCHED_VAR} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-protocol',\\\n    tag:'paranoia-level/3',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\n    tag:'capec/1000/152/137/15/460',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl3=+%{tx.critical_anomaly_score}'\"\n\n\
+    \n# -=[ HTTP Parameter Pollution ]=-\n#\n# [ Rule Logic ]\n# Parameter pollution\
+    \ rule 921180 PL3 can by bypassed when a weak backend parameter\n# parser is ignoring\
+    \ additional characters in a parameter array name after the\n# closing of the\
+    \ array.\n# Rule 921210 PL3 prevents this by disallowing arbitrary strings after\
+    \ an array has\n# been closed or inbetween the square brackets in multidimensional\
+    \ arrays.\n# Please note that rule 921210 allows for 2-dimensional, but not for\
+    \ higher dimensional\n# arrays. If these are flagged as attacks, a rule exclusion\
+    \ will have to be\n# deployed; ideally for the parameter(s) in question.\n#\n\
+    # [ References ]\n# Private bug bounty in Spring 2022, findings Z05OZUCH.\n#\n\
+    # [ Payloads ]\n# * foo[1]a=bar&foo[1]b=<evil> - parameter parsers often cut after\
+    \ the closing of\n#   the array. 921180 PL3 takes the full name, though.\n#  \
+    \ This impediance mismatch allows for bypasses.\n# * foo[1]x[1]=bar&foo[1]x[2]=<evil>\
+    \ - extension of 1; this has the advantage that\n#   the parameter name does end\
+    \ with \"]\" just like a valid array notation.\n#\nSecRule ARGS_NAMES \"@rx (][^\\\
+    ]]+$|][^\\]]+\\[)\" \\\n    \"id:921210,\\\n    phase:2,\\\n    block,\\\n   \
+    \ capture,\\\n    log,\\\n    msg:'HTTP Parameter Pollution after detecting bogus\
+    \ char after parameter array',\\\n    logdata:'Matched Data: %{TX.0} found within\
+    \ %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\n  \
+    \  tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-protocol',\\\
+    \n    tag:'paranoia-level/3',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\
+    \n    tag:'capec/1000/152/137/15/460',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl3=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:921017,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:921018,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n# -=[ HTTP Parameter Pollution ]=-\n#\n\
+    # [ Rule Logic ]\n# Parameter pollution rule 921180 PL3 and 921210 PL3 can by\
+    \ bypassed if a\n# weak backend parameter parser ignores parameter array alltogether\
+    \ at\n# cuts parameter names at the first occurrence of the \"[\" character.\n\
+    # The rule 921220 PL4 prevents this by disallowing parameter array names.\n#\n\
+    # If an application needs parameter array names - which is the case for almost\n\
+    # all CMS - this rule should be disabled. Otherwise, be prepared to handle\n#\
+    \ a high volume of exclusions to configure, particularly on administration\n#\
+    \ panels.\n#\n# [ References ]\n# Private bug bounty in Spring 2022, finding 5UXE4RK0.\n\
+    #\n# [ Payloads ]\n# * foo[1]=bar&foo[2]=<evil>\n# * foo=bar&foo[1]=<evil>\n#\
+    \ * foo[1]=bar&foo[1]acb]=<evil> - this is an edge case that 921210 PL3 is not\n\
+    #   able to catch since the parameter name ends with \"]\".\n#\nSecRule ARGS_NAMES\
+    \ \"@rx \\[\" \\\n    \"id:921220,\\\n    phase:2,\\\n    block,\\\n    capture,\\\
+    \n    log,\\\n    msg:'HTTP Parameter Pollution possible via array notation',\\\
+    \n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-protocol',\\\n    tag:'paranoia-level/4',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/PROTOCOL-ATTACK',\\\n    tag:'capec/1000/152/137/15/460',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.http_violation_score=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl4=+%{tx.critical_anomaly_score}'\"\n\n\
+    \n\n#\n# -= Paranoia Levels Finished =-\n#\nSecMarker \"END-REQUEST-921-PROTOCOL-ATTACK\"\
+    \n"

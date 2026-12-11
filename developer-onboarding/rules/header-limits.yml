@@ -1,0 +1,20 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: header-limits
+  namespace: developer
+spec:
+  rules: "SecRule &REQUEST_HEADERS \"@gt 50\" \\\n    \"id:10001,\\\n    phase:1,\\\
+    \n    deny,\\\n    status:431,\\\n    log,\\\n    msg:'Too many HTTP headers\
+    \ in request',\\\n    logdata:'Header count: %{MATCHED_VAR}'\"\nSecRule REQUEST_HEADERS|REQUEST_HEADERS_NAMES\
+    \ \"@gt 8192\" \\\n    \"id:10002,\\\n    phase:1,\\\n    t:none,t:length,\\\n\
+    \    deny,\\\n    status:431,\\\n    log,\\\n    msg:'HTTP header size exceeds\
+    \ limit'\"\nSecRule REQUEST_HEADERS:User-Agent \"@rx ^$\" \\\n    \"id:1000002,\\\
+    \n    phase:1,\\\n    deny,\\\n    status:403,\\\n    t:none,\\\n    log,\\\n\
+    \    msg:'The User-Agent header matches ^$',\\\n    logdata:'Matched %{MATCHED_VAR_NAME}:\
+    \ %{MATCHED_VAR}',\\\n    tag:'custom',\\\n    severity:'CRITICAL',\\\n    ver:'OWASP_CRS/4.28.0'\"\
+    \nSecRule &REQUEST_HEADERS:User-Agent \"@eq 0\" \\\n    \"id:1000003,\\\n    phase:1,\\\
+    \n    deny,\\\n    status:403,\\\n    t:none,\\\n    log,\\\n    msg:'The User-Agent\
+    \ header matches ^$',\\\n    logdata:'Matched %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\
+    \n    tag:'custom',\\\n    severity:'CRITICAL',\\\n    ver:'OWASP_CRS/4.28.0'\"\
+    \n"

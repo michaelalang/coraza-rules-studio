@@ -1,0 +1,21 @@
+apiVersion: perses.dev/v1alpha2
+kind: PersesDatasource
+metadata:
+  name: prometheus
+  namespace: developer
+spec:
+  client:
+    kubernetesAuth:
+      enable: false
+    tls:
+      enable: false
+      insecureSkipVerify: true
+  config:
+    default: true
+    plugin:
+      kind: PrometheusDatasource
+      spec:
+        proxy:
+          kind: HTTPProxy
+          spec:
+            url: http://prometheus.developer.svc.cluster.local:9090

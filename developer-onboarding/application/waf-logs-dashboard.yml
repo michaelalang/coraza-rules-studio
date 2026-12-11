@@ -1,0 +1,50 @@
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  labels:
+    app.kubernetes.io/name: perses-dashboard
+    app.kubernetes.io/part-of: perses-operator
+  name: waf-logs
+  namespace: developer
+spec:
+  config:
+    datasources: {}
+    display:
+      name: WAF logs
+    duration: 1h
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            collapse:
+              open: true
+            title: Panel Group
+          items:
+            - content:
+                $ref: '#/spec/panels/e42b23abf38b4dfb96456afc5daf5cda'
+              height: 12
+              width: 24
+              x: 0
+              y: 0
+    links: []
+    panels:
+      e42b23abf38b4dfb96456afc5daf5cda:
+        kind: Panel
+        spec:
+          display:
+            name: WAF Logs
+          plugin:
+            kind: LogsTable
+            spec:
+              allowWrap: true
+              enableDetails: true
+              showTime: true
+          queries:
+            - kind: LogQuery
+              spec:
+                plugin:
+                  kind: LokiLogQuery
+                  spec:
+                    query: '{k8s_namespace_name="developer"}'
+    refreshInterval: 30s
+    variables: []

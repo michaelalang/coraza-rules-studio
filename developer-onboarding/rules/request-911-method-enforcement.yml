@@ -1,0 +1,111 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-911-method-enforcement
+  namespace: developer
+spec:
+  rules: '# ------------------------------------------------------------------------
+
+    # OWASP CRS ver.4.28.0
+
+    # Copyright (c) 2006-2020 Trustwave and contributors. All rights reserved.
+
+    # Copyright (c) 2021-2026 CRS project. All rights reserved.
+
+    #
+
+    # The OWASP CRS is distributed under
+
+    # Apache Software License (ASL) version 2
+
+    # Please see the enclosed LICENSE file for full details.
+
+    # ------------------------------------------------------------------------
+
+
+    #
+
+    # -= Paranoia Level 0 (empty) =- (apply unconditionally)
+
+    #
+
+
+
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 1" "id:911011,phase:1,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 1" "id:911012,phase:2,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    #
+
+    # -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level
+    is sufficiently high: 1 or higher)
+
+    #
+
+
+    #
+
+    # -=[ Allowed Request Methods ]=-
+
+    #
+
+    # tx.allowed_methods is defined in the crs-setup.conf file
+
+    #
+
+
+
+
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 2" "id:911013,phase:1,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 2" "id:911014,phase:2,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    #
+
+    # -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is sufficiently
+    high: 2 or higher)
+
+    #
+
+
+
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 3" "id:911015,phase:1,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 3" "id:911016,phase:2,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    #
+
+    # -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is sufficiently
+    high: 3 or higher)
+
+    #
+
+
+
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 4" "id:911017,phase:1,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 4" "id:911018,phase:2,pass,nolog,tag:''OWASP_CRS'',ver:''OWASP_CRS/4.28.0'',skipAfter:END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    #
+
+    # -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is sufficiently
+    high: 4 or higher)
+
+    #
+
+
+
+
+    #
+
+    # -= Paranoia Levels Finished =-
+
+    #
+
+    SecMarker "END-REQUEST-911-METHOD-ENFORCEMENT"
+
+    '

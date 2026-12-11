@@ -1,0 +1,44 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-913-scanner-detection
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n\n\nSecRule\
+    \ TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:913011,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:913012,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n#\n# -=[ Security Scanner Checks ]=-\n\
+    #\n# This rule inspects the default User-Agent and Header values sent by\n# various\
+    \ commercial and open source scanners, mostly\n# security / vulnerability scanners.\n\
+    #\n# It is based on a curated list of known malicious scanners in widespread use.\n\
+    # This list is maintained in scanners-user-agents.data.\n#\n# With CRSv4, the\
+    \ project has given up on keeping track of different categories\n# of scanners\
+    \ and scripting agents, mostly because it's very hard to draw\n# a line between\
+    \ benign, mostly benign and malicious. And because dedicated\n# attackers will\
+    \ change the user agent anyways.\n\nSecRule REQUEST_HEADERS:User-Agent \"@pmFromFile\
+    \ scanners-user-agents.data\" \\\n    \"id:913100,\\\n    phase:1,\\\n    block,\\\
+    \n    capture,\\\n    t:none,\\\n    msg:'Found User-Agent associated with security\
+    \ scanner',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}:\
+    \ %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-multi',\\\n    tag:'attack-reputation-scanner',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/SCANNER-DETECTION',\\\n    tag:'capec/1000/118/224/541/310',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:913013,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:913014,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 3\" \"id:913015,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:913016,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:913017,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:913018,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-913-SCANNER-DETECTION\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-REQUEST-913-SCANNER-DETECTION\"\n"

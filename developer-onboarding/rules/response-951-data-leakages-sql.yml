@@ -1,0 +1,230 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: response-951-data-leakages-sql
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n# Skip all\
+    \ rules if RESPONSE_BODY is compressed.\nSecRule RESPONSE_HEADERS:Content-Encoding\
+    \ \"@pm gzip compress deflate br zstd\" \\\n    \"id:951010,\\\n    phase:4,\\\
+    \n    pass,\\\n    nolog,\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:951011,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:951012,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n#\n# -=[ SQL Error Leakages ]=-\n#\n\
+    # Ref: https://github.com/sqlmapproject/sqlmap\n# Ref: https://github.com/Arachni/arachni/tree/master/components/checks/active/sql_injection/regexps\n\
+    #\nSecRule RESPONSE_BODY \"!@pmFromFile sql-errors.data\" \\\n    \"id:951100,\\\
+    \n    phase:4,\\\n    pass,\\\n    t:none,\\\n    nolog,\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    skipAfter:END-SQL-ERROR-MATCH-PL1\"\n\n#\
+    \ Regular expression generated from regex-assembly/951110.ra.\n# To update the\
+    \ regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951110\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)(?:JET|Access) Database Engine|\\[Microsoft\\]\\[ODBC Microsoft Access\
+    \ Driver\\]\" \\\n    \"id:951110,\\\n    phase:4,\\\n    block,\\\n    capture,\\\
+    \n    t:none,\\\n    msg:'Microsoft Access SQL Information Leakage',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-msaccess',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\
+    \n    tag:'capec/1000/118/116/54',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\n\
+    \    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951120.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951120\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)\\bORA-[0-9][0-9][0-9][0-9][0-9]:|java\\.sql\\.SQLException|Oracle(?:\
+    \ erro|[^\\(\\)]{0,20}Drive)r|Warning.{1,10}o(?:ci_.{1,30}|ra_.{1,20})\" \\\n\
+    \    \"id:951120,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'Oracle SQL Information Leakage',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-oracle',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951130.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951130\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)DB2 SQL error|\\[IBM\\]\\[CLI Driver\\]\\[DB2/6000\\]|CLI Driver.*DB2|db2_[0-9A-Z_a-z]+\\\
+    (\\)\" \\\n    \"id:951130,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n\
+    \    t:none,\\\n    msg:'DB2 SQL Information Leakage',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-db2',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\
+    \n    tag:'capec/1000/118/116/54',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\n\
+    \    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951140.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951140\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)\\[DM_QUERY_E_SYNTAX\\]|has occurred in the vicinity of:\" \\\n  \
+    \  \"id:951140,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'EMC SQL Information Leakage',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-emc',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\nSecRule\
+    \ RESPONSE_BODY \"@rx (?i)Dynamic SQL Error\" \\\n    \"id:951150,\\\n    phase:4,\\\
+    \n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'firebird SQL Information\
+    \ Leakage',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-firebird',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\nSecRule\
+    \ RESPONSE_BODY \"@rx (?i)Exception (?:condition )?\\d+\\. Transaction rollback\\\
+    .\" \\\n    \"id:951160,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n   \
+    \ t:none,\\\n    msg:'Frontbase SQL Information Leakage',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-frontbase',\\\n    tag:'attack-disclosure',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\
+    \n    tag:'capec/1000/118/116/54',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\n\
+    \    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\nSecRule\
+    \ RESPONSE_BODY \"@rx (?i)org\\.hsqldb\\.jdbc\" \\\n    \"id:951170,\\\n    phase:4,\\\
+    \n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'hsqldb SQL Information\
+    \ Leakage',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-hsqldb',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951180.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951180\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)An illegal character has been found in the statement|com\\.informix\\\
+    .jdbc|Exception.*Informix\" \\\n    \"id:951180,\\\n    phase:4,\\\n    block,\\\
+    \n    capture,\\\n    t:none,\\\n    msg:'informix SQL Information Leakage',\\\
+    \n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n  \
+    \  tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-informix',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951190.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951190\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)Warning.*ingres_|Ingres(?: SQLSTATE|[^0-9A-Z_a-z].*Driver)\" \\\n\
+    \    \"id:951190,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'ingres SQL Information Leakage',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-ingres',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951200.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951200\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)<b>Warning</b>: ibase_|Unexpected end of command in statement\" \\\
+    \n    \"id:951200,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'interbase SQL Information Leakage',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-interbase',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951210.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951210\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)Warning.{1,10}maxdb[\\(\\):_a-z]{1,26}:\" \\\n    \"id:951210,\\\n\
+    \    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'maxDB SQL\
+    \ Information Leakage',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-maxdb',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951220.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951220\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)S(?:y(?:stem\\.Data\\.(?:OleDb\\.OleDb|SqlClient\\.Sql)Except|ntax\
+    \ error (?:in string|.*) in query express)ion|intaxis incorrecta cerca de)|\\\
+    [(?:SqlException|M(?:icrosoft\\]\\[ODBC SQL Server|acromedia\\]\\[SQLServer JDBC)\
+    \ Driver\\])|(?:Exception.*[^0-9A-Z_a-z]System\\.Data\\.SqlClie|Conversion failed\
+    \ when converting the varchar value .*? to data type i)nt\\.|D(?:river.*SQL[ \\\
+    -_]*Server|ata type mismatch in criteria expression\\.)|Microsoft OLE DB Provider\
+    \ for (?:ODBC Drivers|SQL Server)|(?:(?:OLE DB.*SQL Serv|Procedure or function\
+    \ '.{1,128}' expects paramet)e|Incorrect syntax nea)r|Unclosed quotation mark\
+    \ (?:after|before) the character string|'80040e14'|(?:ADODB\\.Field \\(0x800A0BCD|mssql_query\\\
+    ()\\)|the used select statements have different number of columns|Warning.*mssql_.*\"\
+    \ \\\n    \"id:951220,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'mssql SQL Information Leakage',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-mssql',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951230.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951230\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)(?:supplied argument is not a valid |SQL syntax.*)MySQL|Column count\
+    \ doesn't match(?: value count at row)?|mysql_fetch_array\\(\\)|on MySQL result\
+    \ index|You have an error in your SQL syntax(?:;| near)|MyS(?:QL server version\
+    \ for the right syntax to use|qlClient\\.)|\\[MySQL\\]\\[ODBC|(?:Table '[^']+'\
+    \ doesn't exis|valid MySQL resul)t|Warning.{1,10}mysql_(?:[\\(\\)_a-z]{1,26})?|(?:ERROR\
+    \ [0-9]{4} \\([0-9a-z]{5}\\)|XPATH syntax error):\" \\\n    \"id:951230,\\\n \
+    \   phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'mysql SQL\
+    \ Information Leakage',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-mysql',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951240.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951240\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)P(?:ostgreSQL(?: query failed:|.{1,20}ERROR)|G::[a-z]*Error)|(?:pg_(?:query|exec)\\\
+    (\\) \\[|org\\.postgresql\\.util\\.PSQLException):|Warning.{1,20}\\bpg_.*|valid\
+    \ PostgreSQL result|Npgsql\\.|Supplied argument is not a valid PostgreSQL .*?\
+    \ resource|(?:Unable to connect to PostgreSQL serv|invalid input syntax for integ)er\"\
+    \ \\\n    \"id:951240,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'postgres SQL Information Leakage',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-pgsql',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951250.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951250\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)Warning.*(?:sqlite_|SQLite3::)|S(?:QLite(?:/JDBCDriver|\\.Exception)|ystem\\\
+    .Data\\.SQLite\\.SQLiteException)\" \\\n    \"id:951250,\\\n    phase:4,\\\n \
+    \   block,\\\n    capture,\\\n    t:none,\\\n    msg:'sqlite SQL Information Leakage',\\\
+    \n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}',\\\n  \
+    \  tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-sqlite',\\\
+    \n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\n# Regular\
+    \ expression generated from regex-assembly/951260.ra.\n# To update the regular\
+    \ expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 951260\n#\nSecRule RESPONSE_BODY\
+    \ \"@rx (?i)Sybase(?: message:|.*Server message)|Warning.{2,20}sybase\" \\\n \
+    \   \"id:951260,\\\n    phase:4,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'Sybase SQL Information Leakage',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-sybase',\\\n    tag:'attack-disclosure',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/DATA-LEAKAGES-SQL',\\\n    tag:'capec/1000/118/116/54',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.outbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.sql_injection_score=+%{tx.critical_anomaly_score}'\"\n\nSecMarker\
+    \ \"END-SQL-ERROR-MATCH-PL1\"\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\"\
+    \ \"id:951013,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:951014,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 3\" \"id:951015,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:951016,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:951017,phase:3,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:951018,phase:4,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-RESPONSE-951-DATA-LEAKAGES-SQL\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-RESPONSE-951-DATA-LEAKAGES-SQL\"\n"

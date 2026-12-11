@@ -1,0 +1,102 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-931-application-attack-rfi
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    #\n# RFI Attacks\n#\n\n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n\
+    #\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:931011,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:931012,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n# -=[ Rule Logic ]=-\n# These rules\
+    \ look for common types of Remote File Inclusion (RFI) attack methods.\n#\t- URL\
+    \ Contains an IP Address\n#\t- The PHP \"include()\" Function\n#\t- RFI Data Ends\
+    \ with Question Mark(s) (?)\n#\t- RFI Host Doesn't Match Local Host\n#\n# Note:\
+    \ brackets around IPv6 literals are mandatory per RFC 2732,\n# but have been made\
+    \ optional here - just in case - to account for rare\n# non-standard implementations\
+    \ or parsing inconsistencies.\n#\n# -=[ References ]=-\n# http://projects.webappsec.org/Remote-File-Inclusion\n\
+    # http://tacticalwebappsec.blogspot.com/2009/06/generic-remote-file-inclusion-attack.html\n\
+    # https://datatracker.ietf.org/doc/html/rfc2732\n#\n# Regular expression generated\
+    \ from regex-assembly/931100.ra.\n# To update the regular expression run the following\
+    \ shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 931100\n#\nSecRule ARGS|XML:/*|XML://@*\
+    \ \"@rx (?i)^(f(?:ile|tps?)|https?|ssh)://(?:\\[?[0-9a-f]+:[0-:a-f]+\\]?|[0-9]{1,3}\\\
+    .[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})\" \\\n    \"id:931100,\\\n    phase:2,\\\
+    \n    block,\\\n    capture,\\\n    t:none,t:urlDecodeUni,\\\n    msg:'Possible\
+    \ Remote File Inclusion (RFI) Attack: URL Parameter using IP Address',\\\n   \
+    \ logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-rfi',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/ATTACK-RFI',\\\n    tag:'capec/1000/152/175/253',\\\n   \
+    \ ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.rfi_score=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\n\n\
+    # Regular expression generated from regex-assembly/931110.ra.\n# To update the\
+    \ regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 931110\n#\nSecRule QUERY_STRING|REQUEST_BODY\
+    \ \"@rx (?i)(?:\\binclude[\\s\\x0b]*\\([^\\)]*|mosConfig_absolute_path|(?:_(?:CONF\\\
+    [path|SERVER\\[DOCUMENT_ROOT)|path\\[docroot|config\\[root_dir)\\]|GALLERY_BASEDIR|appserv_root)=(?:f(?:ile|tps?)|https?)://\"\
+    \ \\\n    \"id:931110,\\\n    phase:2,\\\n    block,\\\n    capture,\\\n    t:none,t:urlDecodeUni,\\\
+    \n    msg:'Possible Remote File Inclusion (RFI) Attack: Common RFI Vulnerable\
+    \ Parameter Name used w/URL Payload',\\\n    logdata:'Matched Data: %{TX.0} found\
+    \ within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-rfi',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-RFI',\\\
+    \n    tag:'capec/1000/152/175/253',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.rfi_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\nSecRule ARGS \"@rx ^(?i:file|ftps?|https?).*?\\?+$\" \\\n    \"id:931120,\\\
+    \n    phase:2,\\\n    block,\\\n    capture,\\\n    t:none,\\\n    msg:'Possible\
+    \ Remote File Inclusion (RFI) Attack: URL Payload Used w/Trailing Question Mark\
+    \ Character (?)',\\\n    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}:\
+    \ %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\
+    \n    tag:'platform-multi',\\\n    tag:'attack-rfi',\\\n    tag:'paranoia-level/1',\\\
+    \n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-RFI',\\\n    tag:'capec/1000/152/175/253',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.rfi_score=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\n\n\
+    \n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:931013,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:931014,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n# url:file:// can be used by Java applications\
+    \ using\n# org.apache.commons.io.IOUtils to access internal files, so this has\
+    \ been added\n#\n# This rule has one (stricter) sibling: 931131.\n# That rule\
+    \ applies the same regular expression to the request filename in phase 1.\n#\n\
+    # Regular expression generated from regex-assembly/931130.ra.\n# To update the\
+    \ regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 931130\n#\nSecRule ARGS \"@rx\
+    \ (?i)(?:(?:url|jar):)?(?:a(?:cap|f[ps]|ttachment)|b(?:eshare|itcoin|lob)|c(?:a(?:llto|p)|id|vs|ompress.(?:zlib|bzip2))|d(?:a(?:v|ta)|ict|n(?:s|tp))|e(?:d2k|xpect)|f(?:(?:ee)?d|i(?:le|nger|sh)|tps?)|g(?:it|o(?:pher)?|lob)|h(?:323|ttps?)|i(?:ax|cap|(?:ma|p)ps?|rc[6s]?)|ja(?:bbe)?r|l(?:dap[is]?|ocal_file)|m(?:a(?:ilto|ven)|ms|umble)|n(?:e(?:tdoc|ws)|fs|ntps?)|ogg|p(?:aparazzi|h(?:ar|p)|op(?:2|3s?)|r(?:es|oxy)|syc)|r(?:mi|sync|tm(?:f?p)?|ar)|s(?:3|ftp|ips?|m(?:[bs]|tps?)|n(?:ews|mp)|sh(?:2(?:.(?:s(?:hell|(?:ft|c)p)|exec|tunnel))?)?|vn(?:\\\
+    +ssh)?)|t(?:e(?:amspeak|lnet)|ftp|urns?)|u(?:dp|nreal|t2004)|v(?:entrilo|iew-source|nc)|w(?:ebcal|ss?)|x(?:mpp|ri)|zip)://?(?:[^@]+@)?([^/]*)\"\
+    \ \\\n    \"id:931130,\\\n    phase:2,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'Possible Remote File Inclusion (RFI) Attack: Off-Domain Reference/Link',\\\
+    \n    logdata:'Matched Data: %{TX.0} found within %{tx.original_target}: %{MATCHED_VAR}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-rfi',\\\n    tag:'paranoia-level/2',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/ATTACK-RFI',\\\n    tag:'capec/1000/152/175/253',\\\n   \
+    \ ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.rfi_parameter_%{MATCHED_VAR_NAME}=.%{tx.1}',\\\
+    \n    setvar:'tx.original_target=%{MATCHED_VAR_NAME}',\\\n    chain\"\n    SecRule\
+    \ TX:/rfi_parameter_.*/ \"!@endsWith .%{request_headers.host}\" \\\n        \"\
+    setvar:'tx.rfi_score=+%{tx.critical_anomaly_score}',\\\n        setvar:'tx.inbound_anomaly_score_pl2=+%{tx.critical_anomaly_score}'\"\
+    \n\n# This is a sibling of 931130.\n#\n# Regular expression generated from regex-assembly/931131.ra.\n\
+    # To update the regular expression run the following shell script\n# (consult\
+    \ https://coreruleset.org/docs/development/regex_assembly/ for details):\n#  \
+    \ crs-toolchain regex update 931131\n#\nSecRule REQUEST_FILENAME \"@rx (?i)(?:(?:url|jar):)?(?:a(?:cap|f[ps]|ttachment)|b(?:eshare|itcoin|lob)|c(?:a(?:llto|p)|id|vs|ompress.(?:zlib|bzip2))|d(?:a(?:v|ta)|ict|n(?:s|tp))|e(?:d2k|xpect)|f(?:(?:ee)?d|i(?:le|nger|sh)|tps?)|g(?:it|o(?:pher)?|lob)|h(?:323|ttps?)|i(?:ax|cap|(?:ma|p)ps?|rc[6s]?)|ja(?:bbe)?r|l(?:dap[is]?|ocal_file)|m(?:a(?:ilto|ven)|ms|umble)|n(?:e(?:tdoc|ws)|fs|ntps?)|ogg|p(?:aparazzi|h(?:ar|p)|op(?:2|3s?)|r(?:es|oxy)|syc)|r(?:mi|sync|tm(?:f?p)?|ar)|s(?:3|ftp|ips?|m(?:[bs]|tps?)|n(?:ews|mp)|sh(?:2(?:.(?:s(?:hell|(?:ft|c)p)|exec|tunnel))?)?|vn(?:\\\
+    +ssh)?)|t(?:e(?:amspeak|lnet)|ftp|urns?)|u(?:dp|nreal|t2004)|v(?:entrilo|iew-source|nc)|w(?:ebcal|ss?)|x(?:mpp|ri)|zip)://(?:[^@]+@)?([^/]*)\"\
+    \ \\\n    \"id:931131,\\\n    phase:1,\\\n    block,\\\n    capture,\\\n    t:none,t:urlDecodeUni,\\\
+    \n    msg:'Possible Remote File Inclusion (RFI) Attack',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-rfi',\\\
+    \n    tag:'paranoia-level/2',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-RFI',\\\
+    \n    tag:'capec/1000/152/175/253',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl2=+%{tx.critical_anomaly_score}'\"\n\n\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:931015,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:931016,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:931017,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:931018,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-931-APPLICATION-ATTACK-RFI\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-REQUEST-931-APPLICATION-ATTACK-RFI\"\n"

@@ -1,0 +1,306 @@
+apiVersion: v1
+data:
+  .htaccess: "<IfModule mod_headers.c>\n    Header set Cache-Control \"no-store, no-cache,\
+    \ must-revalidate\"\n</IfModule>"
+  account.html: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\"\
+    >\n  <meta http-equiv=\"Cache-Control\" content=\"no-store, no-cache, must-revalidate\"\
+    >\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"\
+    >\n  <meta name=\"robots\" content=\"noindex, nofollow\">\n  <title>My Account\
+    \ | Fleeca Private Client</title>\n  <link rel=\"stylesheet\" href=\"style.css\"\
+    >\n</head>\n<body>\n  <header>\n    <a href=\"index.html\" class=\"brand\">FLEECA\
+    \ <span>Private Reserve • Leonida</span></a>\n    <nav>\n      <a href=\"index.html\"\
+    >Overview</a>\n      <a href=\"account.html\">My Account</a>\n      <a href=\"\
+    tresor.html\">Branch Tresor</a>\n      <a href=\"transactions.html\">Transfers\
+    \ &amp; Deposits</a>\n    </nav>\n  </header>\n\n  <main>\n    <div id=\"statusNotice\"\
+    \ class=\"notice\"></div>\n\n    <div class=\"card\">\n      <h1>Emerald Checking\
+    \ &amp; Credit Line</h1>\n      <p>Primary Holder: <strong>Jason D.</strong> •\
+    \ Available Credit Limit: <strong>$150,000.00</strong></p>\n\n      <button class=\"\
+    btn\" id=\"revealBtn\" onclick=\"revealCard()\">Show Virtual Card Details</button>\n\
+    \n      <div id=\"cardContainer\" style=\"display:none;\">\n        <div class=\"\
+    cc-visual\">\n          <div style=\"display:flex; justify-content:space-between;\
+    \ font-size:0.85rem;\">\n            <span>FLEECA EMERALD</span>\n           \
+    \ <span>WORLD ELITE</span>\n          </div>\n          <div class=\"cc-number\"\
+    >4111 1111 1111 1111</div>\n          <div style=\"display:flex; justify-content:space-between;\
+    \ font-size:0.82rem;\">\n            <span>JASON D.</span>\n            <span>EXP\
+    \ 12/29 &nbsp; CVV 999</span>\n          </div>\n        </div>\n      </div>\n\
+    \    </div>\n\n    <div class=\"grid\">\n      <div class=\"card\">\n        <h2>Annual\
+    \ Tax &amp; Statement Archive</h2>\n        <p>Sync and download your compressed\
+    \ 2026 quarterly account archive for offline bookkeeping.</p>\n        <button\
+    \ class=\"btn btn-secondary\" onclick=\"syncCompressedArchive()\">Download Compressed\
+    \ Archive</button>\n      </div>\n\n      <div class=\"card\">\n        <h2>Card\
+    \ Security Certificate</h2>\n        <p>Re-synchronize your contactless hardware\
+    \ token with the Vice Beach clearing gateway.</p>\n        <button class=\"btn\
+    \ btn-secondary\" onclick=\"rotateCardKey()\">Refresh Hardware Card Key</button>\n\
+    \      </div>\n    </div>\n  </main>\n\n  <footer>\n    Fleeca Reserve of Leonida\
+    \ — Fictional In-Universe Roleplay Portal (Synthetic Test Card Only)\n  </footer>\n\
+    \n  <script>\n    function showNotice(ok, msg) {\n      const box = document.getElementById('statusNotice');\n\
+    \      box.className = ok ? 'notice ok' : 'notice err';\n      box.textContent\
+    \ = msg;\n    }\n\n    async function revealCard() {\n      const res = await\
+    \ fetch('account.html?view=virtual_card');\n      if (res.ok) {\n        document.getElementById('cardContainer').style.display\
+    \ = 'block';\n        document.getElementById('revealBtn').style.display = 'none';\n\
+    \      } else {\n        showNotice(false, `Unable to retrieve virtual card from\
+    \ Fleeca Security Gateway (Ref #${res.status}).`);\n      }\n    }\n\n    async\
+    \ function syncCompressedArchive() {\n      try {\n        const res = await fetch('account.html?statement=2026_q4',\
+    \ {\n          method: 'POST',\n          headers: {\n            'Content-Type':\
+    \ 'text/plain',\n            'Content-Encoding': 'br'\n          },\n        \
+    \  body: 'archive_sync=2026_Q4_LEONIDA'\n        });\n        if (res.status >=\
+    \ 400 && res.status !== 405) {\n          showNotice(false, `Statement archive\
+    \ download rejected by Fleeca Security Gateway (Error ${res.status}).`);\n   \
+    \     } else {\n          showNotice(true, 'Compressed statement archive synchronized\
+    \ and queued for download.');\n        }\n      } catch (e) {\n        showNotice(false,\
+    \ 'Connection interrupted by Fleeca Security Gateway.');\n      }\n    }\n\n \
+    \   async function rotateCardKey() {\n      try {\n        const res = await fetch('account.html?sync=cert_chain',\
+    \ {\n          method: 'GET',\n          headers: { 'X-Fleeca-Cert-Chain': 'MIIF'\
+    \ + 'A'.repeat(9000) }\n        });\n        if (res.status >= 400) {\n      \
+    \    showNotice(false, `Hardware key handshake rejected by gateway policy (Error\
+    \ ${res.status}).`);\n        } else {\n          showNotice(true, 'Contactless\
+    \ hardware card key synchronized.');\n        }\n      } catch (e) {\n       \
+    \ showNotice(false, 'Key synchronization terminated by gateway.');\n      }\n\
+    \    }\n  </script>\n</body>\n</html>"
+  index.html: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\"\
+    >\n  <meta http-equiv=\"Cache-Control\" content=\"no-store, no-cache, must-revalidate\"\
+    >\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"\
+    >\n  <meta name=\"robots\" content=\"noindex, nofollow\">\n  <title>Fleeca Private\
+    \ Client | Vice Beach Branch</title>\n  <link rel=\"stylesheet\" href=\"style.css\"\
+    >\n</head>\n<body>\n  <header>\n    <a href=\"index.html\" class=\"brand\">FLEECA\
+    \ <span>Private Reserve • Leonida</span></a>\n    <nav>\n      <a href=\"index.html\"\
+    >Overview</a>\n      <a href=\"account.html\">My Account</a>\n      <a href=\"\
+    tresor.html\">Branch Tresor</a>\n      <a href=\"transactions.html\">Transfers\
+    \ &amp; Deposits</a>\n    </nav>\n  </header>\n\n  <main>\n    <div class=\"card\"\
+    >\n      <h1>Welcome back, Jason</h1>\n      <p>Vice Beach Oceanfront Branch (#06)\
+    \ — Your private wealth portfolio and vault custody services are active.</p>\n\
+    \      <div class=\"balance-amount\">$248,900.00</div>\n      <span style=\"font-size:0.84rem;\
+    \ color:#9eb3a6;\">Emerald Private Checking • Account #8842-0199</span>\n    </div>\n\
+    \n    <div class=\"grid\">\n      <div class=\"card\">\n        <h2>Account &amp;\
+    \ Card Services</h2>\n        <p>View your Fleeca Emerald credit card details,\
+    \ download tax statements, or refresh your card security key.</p>\n        <a\
+    \ class=\"btn\" href=\"account.html\">Manage Account</a>\n      </div>\n\n   \
+    \   <div class=\"card\">\n        <h2>Armored Tresor Custody</h2>\n        <p>Inspect\
+    \ your allocated sub-level vault reserves including cash bundles, stamped bullion,\
+    \ and bearer bonds.</p>\n        <a class=\"btn\" href=\"tresor.html\">Open Tresor\
+    \ Manifest</a>\n      </div>\n\n      <div class=\"card\">\n        <h2>Transfers\
+    \ &amp; Check Deposit</h2>\n        <p>Search past ledger activity, initiate domestic\
+    \ or SWIFT wire transfers, or upload a mobile check scan.</p>\n        <a class=\"\
+    btn\" href=\"transactions.html\">Go to Transfers</a>\n      </div>\n    </div>\n\
+    \  </main>\n\n  <footer>\n    Fleeca Reserve of Leonida — Fictional In-Universe\
+    \ Roleplay Portal (No Real Financial Services or Credentials)\n  </footer>\n</body>\n\
+    </html>"
+  style.css: ":root {\n  --fleeca-green: #00873e;\n  --fleeca-dark: #005a29;\n  --fleeca-accent:\
+    \ #a4e856;\n  --bg-dark: #111613;\n  --card-bg: #1a221e;\n  --text-main: #f2f7f4;\n\
+    \  --text-muted: #9eb3a6;\n  --border: #2b3a32;\n}\n\n* {\n  box-sizing: border-box;\n\
+    \  margin: 0;\n  padding: 0;\n  font-family: 'Segoe UI', system-ui, -apple-system,\
+    \ sans-serif;\n}\n\nbody {\n  background-color: var(--bg-dark);\n  color: var(--text-main);\n\
+    \  line-height: 1.6;\n  min-height: 100vh;\n  display: flex;\n  flex-direction:\
+    \ column;\n}\n\nheader {\n  background: linear-gradient(135deg, var(--fleeca-green),\
+    \ var(--fleeca-dark));\n  padding: 1.25rem 2.5rem;\n  border-bottom: 3px solid\
+    \ var(--fleeca-accent);\n  display: flex;\n  justify-content: space-between;\n\
+    \  align-items: center;\n  flex-wrap: wrap;\n  gap: 1rem;\n}\n\n.brand {\n  font-size:\
+    \ 1.85rem;\n  font-weight: 900;\n  font-style: italic;\n  letter-spacing: 1.5px;\n\
+    \  color: #ffffff;\n  text-decoration: none;\n}\n\n.brand span {\n  font-size:\
+    \ 0.75rem;\n  font-style: normal;\n  font-weight: 600;\n  text-transform: uppercase;\n\
+    \  letter-spacing: 1px;\n  opacity: 0.85;\n  margin-left: 8px;\n}\n\nnav a {\n\
+    \  color: #ffffff;\n  text-decoration: none;\n  font-weight: 600;\n  font-size:\
+    \ 0.95rem;\n  margin-left: 1rem;\n  padding: 0.45rem 0.9rem;\n  border-radius:\
+    \ 4px;\n  background: rgba(0, 0, 0, 0.18);\n  transition: background 0.2s;\n}\n\
+    \nnav a:hover {\n  background: rgba(255, 255, 255, 0.2);\n}\n\nmain {\n  max-width:\
+    \ 1000px;\n  width: 100%;\n  margin: 2.2rem auto;\n  padding: 0 1.5rem;\n  flex:\
+    \ 1;\n}\n\n.card {\n  background: var(--card-bg);\n  border: 1px solid var(--border);\n\
+    \  border-radius: 8px;\n  padding: 1.75rem;\n  margin-bottom: 1.5rem;\n  box-shadow:\
+    \ 0 6px 18px rgba(0, 0, 0, 0.3);\n}\n\n.grid {\n  display: grid;\n  grid-template-columns:\
+    \ repeat(auto-fit, minmax(280px, 1fr));\n  gap: 1.25rem;\n}\n\nh1 {\n  font-size:\
+    \ 1.55rem;\n  margin-bottom: 0.5rem;\n}\n\nh2 {\n  font-size: 1.18rem;\n  margin-bottom:\
+    \ 0.6rem;\n  color: #ffffff;\n}\n\np {\n  color: var(--text-muted);\n  font-size:\
+    \ 0.94rem;\n  margin-bottom: 1.1rem;\n}\n\n.balance-amount {\n  font-size: 2.1rem;\n\
+    \  font-weight: 800;\n  color: var(--fleeca-accent);\n  margin: 0.4rem 0 1rem;\n\
+    }\n\n.btn {\n  display: inline-block;\n  background-color: var(--fleeca-green);\n\
+    \  color: #ffffff;\n  font-weight: 600;\n  font-size: 0.92rem;\n  text-decoration:\
+    \ none;\n  padding: 0.65rem 1.15rem;\n  border-radius: 5px;\n  border: none;\n\
+    \  cursor: pointer;\n  transition: background 0.2s;\n}\n\n.btn:hover {\n  background-color:\
+    \ #00a34b;\n}\n\n.btn-secondary {\n  background-color: #26332c;\n  border: 1px\
+    \ solid #3b4f44;\n}\n\n.btn-secondary:hover {\n  background-color: #314239;\n\
+    }\n\nlabel {\n  display: block;\n  font-size: 0.85rem;\n  font-weight: 600;\n\
+    \  color: var(--text-muted);\n  margin-bottom: 0.35rem;\n}\n\ninput[type=\"text\"\
+    ],\ninput[type=\"number\"],\ninput[type=\"file\"],\nselect {\n  width: 100%;\n\
+    \  padding: 0.68rem 0.8rem;\n  background: #101613;\n  border: 1px solid #35473d;\n\
+    \  border-radius: 5px;\n  color: var(--text-main);\n  font-size: 0.93rem;\n  margin-bottom:\
+    \ 1rem;\n}\n\n.cc-visual {\n  background: linear-gradient(135deg, #00873e 0%,\
+    \ #003d1c 100%);\n  border: 1px solid var(--fleeca-accent);\n  border-radius:\
+    \ 12px;\n  padding: 1.5rem;\n  max-width: 380px;\n  color: #fff;\n  font-family:\
+    \ 'Courier New', Courier, monospace;\n  margin: 1rem 0;\n}\n\n.cc-number {\n \
+    \ font-size: 1.3rem;\n  letter-spacing: 2px;\n  margin: 1.3rem 0;\n  font-weight:\
+    \ 700;\n}\n\ntable {\n  width: 100%;\n  border-collapse: collapse;\n  margin-top:\
+    \ 0.75rem;\n}\n\nth, td {\n  text-align: left;\n  padding: 0.8rem;\n  border-bottom:\
+    \ 1px solid var(--border);\n  font-size: 0.92rem;\n}\n\nth {\n  color: var(--fleeca-accent);\n\
+    \  font-size: 0.8rem;\n  text-transform: uppercase;\n  letter-spacing: 0.5px;\n\
+    }\n\n.notice {\n  display: none;\n  padding: 0.9rem 1.1rem;\n  border-radius:\
+    \ 6px;\n  margin-bottom: 1.25rem;\n  font-size: 0.92rem;\n  font-weight: 500;\n\
+    }\n\n.notice.ok {\n  display: block;\n  background: rgba(0, 135, 62, 0.2);\n \
+    \ border: 1px solid var(--fleeca-green);\n  color: #ccf5d8;\n}\n\n.notice.err\
+    \ {\n  display: block;\n  background: rgba(217, 68, 60, 0.16);\n  border: 1px\
+    \ solid #c9463e;\n  color: #ffb8b3;\n}\n\nfooter {\n  text-align: center;\n  padding:\
+    \ 1.25rem;\n  font-size: 0.78rem;\n  color: #6c8275;\n  border-top: 1px solid\
+    \ #1d2621;\n}"
+  transactions.html: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"\
+    UTF-8\">\n  <meta http-equiv=\"Cache-Control\" content=\"no-store, no-cache, must-revalidate\"\
+    >\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"\
+    >\n  <meta name=\"robots\" content=\"noindex, nofollow\">\n  <title>Transfers\
+    \ &amp; Deposits | Fleeca Private Client</title>\n  <link rel=\"stylesheet\" href=\"\
+    style.css\">\n</head>\n<body>\n  <header>\n    <a href=\"index.html\" class=\"\
+    brand\">FLEECA <span>Private Reserve • Leonida</span></a>\n    <nav>\n      <a\
+    \ href=\"index.html\">Overview</a>\n      <a href=\"account.html\">My Account</a>\n\
+    \      <a href=\"tresor.html\">Branch Tresor</a>\n      <a href=\"transactions.html\"\
+    >Transfers &amp; Deposits</a>\n    </nav>\n  </header>\n\n  <main>\n    <div id=\"\
+    statusNotice\" class=\"notice\"></div>\n\n    <!-- 1. Statement Search (Natural\
+    \ home for normal queries, SQLi, or \"attack\" keyword) -->\n    <div class=\"\
+    card\">\n      <h1>Transaction History</h1>\n      <p>Search recent posted activity\
+    \ by merchant name, reference ID, or dispute note.</p>\n\n      <form onsubmit=\"\
+    searchLedger(event)\" style=\"display:flex; gap:0.75rem; flex-wrap:wrap;\">\n\
+    \        <input type=\"text\" id=\"searchQuery\" placeholder=\"Search merchant\
+    \ or reference (e.g. Vice Customs)\" style=\"flex:1; margin-bottom:0;\">\n   \
+    \     <button type=\"submit\" class=\"btn\">Filter Ledger</button>\n      </form>\n\
+    \n      <table>\n        <thead>\n          <tr>\n            <th>Date</th>\n\
+    \            <th>Reference</th>\n            <th>Merchant / Counterparty</th>\n\
+    \            <th>Amount</th>\n          </tr>\n        </thead>\n        <tbody\
+    \ id=\"ledgerBody\">\n          <tr>\n            <td>Dec 08, 2026</td>\n    \
+    \        <td>TX-90210</td>\n            <td>Vice City Customs &amp; Performance</td>\n\
+    \            <td>-$14,500.00</td>\n          </tr>\n          <tr>\n         \
+    \   <td>Dec 05, 2026</td>\n            <td>TX-90184</td>\n            <td>Ocean\
+    \ View Marina Slip Lease</td>\n            <td>-$6,200.00</td>\n          </tr>\n\
+    \          <tr>\n            <td>Dec 01, 2026</td>\n            <td>TX-90112</td>\n\
+    \            <td>Starfish Island Escrow Dividend</td>\n            <td style=\"\
+    color:var(--fleeca-accent);\">+$85,000.00</td>\n          </tr>\n        </tbody>\n\
+    \      </table>\n    </div>\n\n    <div class=\"grid\">\n      <!-- 2. Outgoing\
+    \ Wire Transfer (ACH works; Instant JSON & SWIFT XML have realistic legacy serializer\
+    \ bugs) -->\n      <div class=\"card\">\n        <h2>Send Outgoing Wire</h2>\n\
+    \        <p>Initiate a domestic clearing transfer or international SWIFT settlement.</p>\n\
+    \n        <form onsubmit=\"submitWire(event)\">\n          <label for=\"beneficiary\"\
+    >Beneficiary Name or IBAN</label>\n          <input type=\"text\" id=\"beneficiary\"\
+    \ value=\" Vice Holdings LLC\" required>\n\n          <label for=\"amount\">Amount\
+    \ (USD)</label>\n          <input type=\"number\" id=\"amount\" value=\"12500\"\
+    \ required>\n\n          <label for=\"wireNetwork\">Clearing Network</label>\n\
+    \          <select id=\"wireNetwork\">\n            <option value=\"ach\">Standard\
+    \ Domestic ACH (1–2 Business Days)</option>\n            <option value=\"instant_json\"\
+    >Fleeca Instant Wire (Real-Time API)</option>\n            <option value=\"swift_xml\"\
+    >International SWIFT (ISO-20022 XML)</option>\n          </select>\n\n       \
+    \   <label for=\"memo\">Payment Reference / Memo</label>\n          <input type=\"\
+    text\" id=\"memo\" placeholder=\"Optional invoice or dispute note\">\n\n     \
+    \     <button type=\"submit\" class=\"btn\">Authorize Transfer</button>\n    \
+    \    </form>\n      </div>\n\n      <!-- 3. Mobile Check Scan Deposit (Triggers\
+    \ Multipart Strict Validation failure) -->\n      <div class=\"card\">\n     \
+    \   <h2>Mobile Check Deposit</h2>\n        <p>Upload an endorsed check image for\
+    \ automated optical clearing into checking #8842-0199.</p>\n\n        <form onsubmit=\"\
+    uploadCheck(event)\">\n          <label for=\"checkAmount\">Check Amount (USD)</label>\n\
+    \          <input type=\"number\" id=\"checkAmount\" value=\"4800\" required>\n\
+    \n          <label for=\"checkFile\">Front of Endorsed Check (PNG / JPG / PDF)</label>\n\
+    \          <input type=\"file\" id=\"checkFile\">\n\n          <button type=\"\
+    submit\" class=\"btn btn-secondary\">Submit Check for Clearing</button>\n    \
+    \    </form>\n      </div>\n    </div>\n  </main>\n\n  <footer>\n    Fleeca Reserve\
+    \ of Leonida — Fictional In-Universe Roleplay Portal\n  </footer>\n\n  <script>\n\
+    \    function showNotice(ok, msg) {\n      const box = document.getElementById('statusNotice');\n\
+    \      box.className = ok ? 'notice ok' : 'notice err';\n      box.textContent\
+    \ = msg;\n      window.scrollTo({ top: 0, behavior: 'smooth' });\n    }\n\n  \
+    \  async function searchLedger(e) {\n      e.preventDefault();\n      const q\
+    \ = document.getElementById('searchQuery').value.trim();\n      try {\n      \
+    \  const res = await fetch(`transactions.html?filter=${encodeURIComponent(q)}`);\n\
+    \        if (res.status >= 400) {\n          showNotice(false, `Ledger filter\
+    \ could not be processed by Fleeca Security Gateway (Ref #${res.status}).`);\n\
+    \        } else {\n          showNotice(true, q ? `Showing posted ledger entries\
+    \ matching \"${q}\".` : 'Showing all recent ledger entries.');\n        }\n  \
+    \    } catch (err) {\n        showNotice(false, 'Search connection reset by security\
+    \ gateway.');\n      }\n    }\n\n    async function submitWire(e) {\n      e.preventDefault();\n\
+    \      const beneficiary = document.getElementById('beneficiary').value;\n   \
+    \   const amount = document.getElementById('amount').value;\n      const network\
+    \ = document.getElementById('wireNetwork').value;\n      const memo = document.getElementById('memo').value;\n\
+    \n      let options = { method: 'POST', headers: {} };\n\n      if (network ===\
+    \ 'ach') {\n        options.headers['Content-Type'] = 'application/x-www-form-urlencoded';\n\
+    \        options.body = `beneficiary=${encodeURIComponent(beneficiary)}&amount=${encodeURIComponent(amount)}&memo=${encodeURIComponent(memo)}`;\n\
+    \      } else if (network === 'instant_json') {\n        // Legacy client bug:\
+    \ malformed trailing JSON property triggers Coraza JSON parser rule 200002\n \
+    \       options.headers['Content-Type'] = 'application/json';\n        options.body\
+    \ = `{\"beneficiary\":\"${beneficiary}\",\"amount\":${amount},\"memo\":\"${memo}\"\
+    ,\"clearing_token\":`;\n      } else if (network === 'swift_xml') {\n        //\
+    \ Legacy SWIFT formatter bug: mismatched closing XML tag triggers Coraza XML parser\
+    \ rule 200002\n        options.headers['Content-Type'] = 'application/xml';\n\
+    \        options.body = `<Document><CdtTrfTxInf><Cdtr>${beneficiary}</Cdtr><Amt>${amount}</Amt><RmtInf>${memo}</CdtTrfTxInf></Document>`;\n\
+    \      }\n\n      try {\n        const res = await fetch('transactions.html',\
+    \ options);\n        if (res.status >= 400 && res.status !== 405) {\n        \
+    \  showNotice(false, `Wire transfer declined by Fleeca Security Gateway — Compliance\
+    \ Ref #${res.status}.`);\n        } else {\n          showNotice(true, `Wire transfer\
+    \ of $${Number(amount).toLocaleString()} to ${beneficiary} queued for settlement.`);\n\
+    \        }\n      } catch (err) {\n        showNotice(false, 'Transfer session\
+    \ terminated by gateway.');\n      }\n    }\n\n    async function uploadCheck(e)\
+    \ {\n      e.preventDefault();\n      const amount = document.getElementById('checkAmount').value;\n\
+    \n      // Legacy optical scanner bug: boundary mismatch triggers Coraza MULTIPART_STRICT_ERROR\
+    \ (rule 200003)\n      try {\n        const res = await fetch('transactions.html',\
+    \ {\n          method: 'POST',\n          headers: { 'Content-Type': 'multipart/form-data;\
+    \ boundary=FleecaCheckScannerV2' },\n          body: `--FleecaLegacyMismatch\\\
+    r\\nContent-Disposition: form-data; name=\"amount\"\\r\\n\\r\\n${amount}\\r\\\
+    n--FleecaLegacyMismatch--`\n        });\n        if (res.status >= 400 && res.status\
+    \ !== 405) {\n          showNotice(false, `Check image upload rejected during\
+    \ optical verification (Gateway Ref #${res.status}).`);\n        } else {\n  \
+    \        showNotice(true, `Check deposit for $${Number(amount).toLocaleString()}\
+    \ received for clearing.`);\n        }\n      } catch (err) {\n        showNotice(false,\
+    \ 'Check upload connection interrupted.');\n      }\n    }\n  </script>\n</body>\n\
+    </html>"
+  tresor.html: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\"\
+    >\n  <meta http-equiv=\"Cache-Control\" content=\"no-store, no-cache, must-revalidate\"\
+    >\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"\
+    >\n  <meta name=\"robots\" content=\"noindex, nofollow\">\n  <title>Branch Tresor\
+    \ | Fleeca Private Client</title>\n  <link rel=\"stylesheet\" href=\"style.css\"\
+    >\n</head>\n<body>\n  <header>\n    <a href=\"index.html\" class=\"brand\">FLEECA\
+    \ <span>Private Reserve • Leonida</span></a>\n    <nav>\n      <a href=\"index.html\"\
+    >Overview</a>\n      <a href=\"account.html\">My Account</a>\n      <a href=\"\
+    tresor.html\">Branch Tresor</a>\n      <a href=\"transactions.html\">Transfers\
+    \ &amp; Deposits</a>\n    </nav>\n  </header>\n\n  <main>\n    <div id=\"statusNotice\"\
+    \ class=\"notice\"></div>\n\n    <div class=\"card\">\n      <div style=\"display:flex;\
+    \ justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.8rem;\"\
+    >\n        <div>\n          <h1>Sub-Level B Tresor Holdings</h1>\n          <p\
+    \ style=\"margin-bottom:0;\">Physical reserve assets currently sealed inside the\
+    \ Vice Beach Armored Vault.</p>\n        </div>\n        <div style=\"display:flex;\
+    \ gap:0.6rem; flex-wrap:wrap;\">\n          <button class=\"btn btn-secondary\"\
+    \ onclick=\"verifyAllBranches()\">Verify Across Regional Branches</button>\n \
+    \         <button class=\"btn\" onclick=\"reconcileFullVault()\">Export Full Custody\
+    \ Audit</button>\n        </div>\n      </div>\n\n      <table>\n        <thead>\n\
+    \          <tr>\n            <th>Vault Bay</th>\n            <th>Reserve Asset</th>\n\
+    \            <th>Registered Volume</th>\n            <th>Insured Valuation</th>\n\
+    \          </tr>\n        </thead>\n        <tbody>\n          <tr>\n        \
+    \    <td><strong>CAGE-A1</strong></td>\n            <td>Unmarked Reserve Currency\
+    \ (Banded Stacks)</td>\n            <td>420 Bundles</td>\n            <td>$4,200,000</td>\n\
+    \          </tr>\n          <tr>\n            <td><strong>CAGE-B4</strong></td>\n\
+    \            <td>24k Stamped Gold Bullion Ingots</td>\n            <td>85 Bars\
+    \ (1,062 kg)</td>\n            <td>$89,250,000</td>\n          </tr>\n       \
+    \   <tr>\n            <td><strong>CAGE-C2</strong></td>\n            <td>Uncut\
+    \ Certified Diamond Parcels</td>\n            <td>14 Sealed Pouches</td>\n   \
+    \         <td>$12,800,000</td>\n          </tr>\n          <tr>\n            <td><strong>CAGE-D9</strong></td>\n\
+    \            <td>Offshore Corporate Bearer Bonds</td>\n            <td>60 Certificates</td>\n\
+    \            <td>$18,000,000</td>\n          </tr>\n          <tr>\n         \
+    \   <td><strong>LOCKBOX-00</strong></td>\n            <td>Emerald-Inlaid Panther\
+    \ Sculpture</td>\n            <td>1 Sealed Crate</td>\n            <td>$2,750,000</td>\n\
+    \          </tr>\n        </tbody>\n      </table>\n    </div>\n  </main>\n\n\
+    \  <footer>\n    Fleeca Reserve of Leonida — Fictional In-Universe Roleplay Portal\n\
+    \  </footer>\n\n  <script>\n    function showNotice(ok, msg) {\n      const box\
+    \ = document.getElementById('statusNotice');\n      box.className = ok ? 'notice\
+    \ ok' : 'notice err';\n      box.textContent = msg;\n    }\n\n    async function\
+    \ verifyAllBranches() {\n      const branchHeaders = {};\n      for (let i = 1;\
+    \ i <= 55; i++) {\n        branchHeaders[`X-Fleeca-Branch-Node-${i}`] = `LEONIDA-BR-${100\
+    \ + i}`;\n      }\n      try {\n        const res = await fetch('tresor.html?sync=regional_nodes',\
+    \ {\n          method: 'GET',\n          headers: branchHeaders\n        });\n\
+    \        if (res.status >= 400) {\n          showNotice(false, `Multi-branch vault\
+    \ verification declined by clearing gateway (Error ${res.status}).`);\n      \
+    \  } else {\n          showNotice(true, 'All 55 Leonida regional vault nodes verified\
+    \ holdings.');\n        }\n      } catch (e) {\n        showNotice(false, 'Regional\
+    \ vault sync interrupted by gateway.');\n      }\n    }\n\n    async function\
+    \ reconcileFullVault() {\n      const fullAuditLedger = 'audit_manifest=' + 'SERIAL-GOLD-BULLION-RECORD-994821-'.repeat(4300);\n\
+    \      try {\n        const res = await fetch('tresor.html', {\n          method:\
+    \ 'POST',\n          headers: { 'Content-Type': 'application/x-www-form-urlencoded'\
+    \ },\n          body: fullAuditLedger\n        });\n        if (res.status >=\
+    \ 400 && res.status !== 405) {\n          showNotice(false, `Custody audit batch\
+    \ rejected — payload exceeds gateway security limit (Error ${res.status}).`);\n\
+    \        } else {\n          showNotice(true, 'Full custody audit manifest submitted\
+    \ to Vice Beach clearinghouse.');\n        }\n      } catch (e) {\n        showNotice(false,\
+    \ 'Custody audit upload reset by security gateway.');\n      }\n    }\n  </script>\n\
+    </body>\n</html>"
+immutable: false
+kind: ConfigMap
+metadata:
+  name: fleeca-content

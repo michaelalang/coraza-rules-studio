@@ -1,0 +1,8 @@
+apiVersion: v1
+data:
+  horizontalPodAutoscaler: "spec:\n  replicas: 0\n  minReplicas: 0\n  maxReplicas:\
+    \ 1\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n  \
+    \      target:\n          type: Utilization\n          averageUtilization: 75\n"
+kind: ConfigMap
+metadata:
+  name: waf-no-scale

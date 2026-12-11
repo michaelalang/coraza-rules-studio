@@ -1,0 +1,27 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-905-common-exceptions
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n\n# This file is used as an exception mechanism to remove common false positives\n\
+    # that may be encountered.\n#\n# Exception for Apache SSL pinger\n#\nSecRule REQUEST_LINE\
+    \ \"@streq GET /\" \\\n    \"id:905100,\\\n    phase:1,\\\n    pass,\\\n    t:none,\\\
+    \n    nolog,\\\n    tag:'application-multi',\\\n    tag:'language-multi',\\\n\
+    \    tag:'platform-apache',\\\n    tag:'attack-generic',\\\n    tag:'OWASP_CRS',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    chain\"\n    SecRule REMOTE_ADDR \"@ipMatch\
+    \ 127.0.0.1,::1\" \\\n        \"t:none,\\\n        ctl:ruleRemoveByTag=OWASP_CRS,\\\
+    \n        ctl:auditEngine=Off\"\n\n#\n# Exception for Apache internal dummy connection\n\
+    #\nSecRule REMOTE_ADDR \"@ipMatch 127.0.0.1,::1\" \\\n    \"id:905110,\\\n   \
+    \ phase:1,\\\n    pass,\\\n    t:none,\\\n    nolog,\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-apache',\\\n    tag:'attack-generic',\\\
+    \n    tag:'OWASP_CRS',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    chain\"\n    SecRule\
+    \ REQUEST_HEADERS:User-Agent \"@endsWith (internal dummy connection)\" \\\n  \
+    \      \"t:none,\\\n        chain\"\n        SecRule REQUEST_LINE \"@rx ^(?:GET\
+    \ /|OPTIONS \\*) HTTP/[12]\\.[01]$\" \\\n            \"t:none,\\\n           \
+    \ ctl:ruleRemoveByTag=OWASP_CRS,\\\n            ctl:auditEngine=Off\"\n"

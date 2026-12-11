@@ -1,0 +1,23 @@
+apiVersion: perses.dev/v1alpha2
+kind: PersesDatasource
+metadata:
+  name: lokistack
+  namespace: developer
+spec:
+  client:
+    kubernetesAuth:
+      enable: false
+    tls:
+      caCert:
+        certPath: /ca/service-ca.crt
+        type: file
+      enable: false
+  config:
+    default: true
+    plugin:
+      kind: LokiDatasource
+      spec:
+        proxy:
+          kind: HTTPProxy
+          spec:
+            url: http://loki.developer.svc:3100

@@ -1,0 +1,105 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-930-application-attack-lfi
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n\n\nSecRule\
+    \ TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:930011,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 1\" \"id:930012,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \n#\n# -= Paranoia Level 1 (default) =- (apply only when tx.detection_paranoia_level\
+    \ is sufficiently high: 1 or higher)\n#\n\n#\n# -=[ Directory Traversal Attacks\
+    \ ]=-\n#\n# Ref: https://github.com/wireghoul/dotdotpwn\n#\n# [ Encoded /../ Payloads\
+    \ ]\n#\n# Regular expression generated from regex-assembly/930100.ra.\n# To update\
+    \ the regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 930100\n#\nSecRule REQUEST_URI_RAW|ARGS|REQUEST_HEADERS|!REQUEST_HEADERS:Referer|FILES|XML:/*|XML://@*\
+    \ \"@rx (?i)(?:[/\\x5c]|%(?:2(?:f|5(?:2f|5c|c(?:1%259c|0%25af))|%46)|5c|c(?:0%(?:[2aq]f|5c|9v)|1%(?:[19p]c|8s|af))|(?:bg%q|(?:e|f(?:8%8)?0%8)0%80%a)f|u(?:221[56]|EFC8|F025|002f)|%3(?:2(?:%(?:%6|4)6|F)|5%%63)|1u)|0x(?:2f|5c))(?:\\\
+    .(?:%0[01]|\\?)?|\\?\\.?|%(?:2(?:(?:5(?:2|c0%25a))?e|%45)|c0(?:\\.|%[256aef]e)|u(?:(?:ff0|002)e|2024)|%32(?:%(?:%6|4)5|E)|(?:e|f(?:(?:8|c%80)%8)?0%8)0%80%ae)|0x2e){2,3}(?:[/\\\
+    x5c]|%(?:2(?:f|5(?:2f|5c|c(?:1%259c|0%25af))|%46)|5c|c(?:0%(?:[2aq]f|5c|9v)|1%(?:[19p]c|8s|af))|(?:bg%q|(?:e|f(?:8%8)?0%8)0%80%a)f|u(?:221[56]|EFC8|F025|002f)|%3(?:2(?:%(?:%6|4)6|F)|5%%63)|1u)|0x(?:2f|5c))\"\
+    \ \\\n    \"id:930100,\\\n    phase:2,\\\n    block,\\\n    capture,\\\n    t:none,\\\
+    \n    msg:'Path Traversal Attack (/../) or (/.../)',\\\n    logdata:'Matched Data:\
+    \ %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-lfi',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-LFI',\\\
+    \n    tag:'capec/1000/255/153/126',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\n\
+    \    setvar:'tx.lfi_score=+%{tx.critical_anomaly_score}'\"\n\n#\n# [ Decoded /../\
+    \ or /..;/ Payloads ]\n#\n# To prevent '..' from triggering, the regexp is split\
+    \ into two parts:\n# - ../\n# - /..\n# OR\n# - .../\n# - /...\n#\n# Semicolon\
+    \ added to prevent path traversal via reverse proxy mapping '/..;/' (Tomcat)\n\
+    #\n# Regular expression generated from regex-assembly/930110.ra.\n# To update\
+    \ the regular expression run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 930110\n#\nSecRule REQUEST_URI_RAW|ARGS|REQUEST_HEADERS|!REQUEST_HEADERS:Referer|FILES|XML:/*|XML://@*\
+    \ \"@rx (?:^|[/;\\x5c])\\.{2,3}[/;\\x5c]\" \\\n    \"id:930110,\\\n    phase:2,\\\
+    \n    block,\\\n    capture,\\\n    t:none,t:utf8toUnicode,t:urlDecodeUni,t:removeNulls,t:cmdLine,\\\
+    \n    msg:'Path Traversal Attack (/../) or (/.../)',\\\n    logdata:'Matched Data:\
+    \ %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-lfi',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-LFI',\\\
+    \n    tag:'capec/1000/255/153/126',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    multiMatch,\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.lfi_score=+%{tx.critical_anomaly_score}'\"\n\n#\n# -=[ OS File\
+    \ Access ]=-\n#\n# We check for OS file access with the help of a local file with\
+    \ OS files data.\n#\n# Ref: https://github.com/lightos/Panoptic/blob/master/cases.xml\n\
+    #\n# If you wonder where support for Google OAuth2 has gone, see:\n# https://github.com/coreruleset/google-oauth2-plugin\n\
+    SecRule REQUEST_COOKIES|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|XML:/*|XML://@*\
+    \ \"@pmFromFile lfi-os-files.data\" \\\n    \"id:930120,\\\n    phase:2,\\\n \
+    \   block,\\\n    capture,\\\n    t:none,t:utf8toUnicode,t:urlDecodeUni,t:normalizePathWin,\\\
+    \n    msg:'OS File Access Attempt',\\\n    logdata:'Matched Data: %{TX.0} found\
+    \ within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-lfi',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-LFI',\\\
+    \n    tag:'capec/1000/255/153/126',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.lfi_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n#\n# -=[ Restricted File Access ]=-\n#\n# Detects attempts to retrieve application\
+    \ source code, metadata,\n# credentials and version control history possibly reachable\
+    \ in a web root.\n#\nSecRule REQUEST_FILENAME \"@pmFromFile restricted-files.data\"\
+    \ \\\n    \"id:930130,\\\n    phase:1,\\\n    block,\\\n    capture,\\\n    t:none,t:utf8toUnicode,t:urlDecodeUni,t:normalizePathWin,\\\
+    \n    msg:'Restricted File Access Attempt',\\\n    logdata:'Matched Data: %{TX.0}\
+    \ found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-lfi',\\\
+    \n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-LFI',\\\
+    \n    tag:'capec/1000/255/153/126',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.lfi_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n#\n# -=[ Restricted AI Artifact Access ]=-\n#\n# Detects attempts to access\
+    \ AI coding assistant configuration directories and\n# proprietary config files.\
+    \ These paths can contain API keys, MCP server definitions,\n# and credentials\
+    \ reachable if in a web root.\n#\n# Ref: https://github.com/coreruleset/coreruleset/issues/4474\n\
+    #\nSecRule REQUEST_FILENAME \"@pmFromFile ai-critical-artifacts.data\" \\\n  \
+    \  \"id:930140,\\\n    phase:1,\\\n    block,\\\n    capture,\\\n    t:none,t:utf8toUnicode,t:urlDecodeUni,t:normalizePathWin,\\\
+    \n    msg:'Restricted File Access Attempt: AI Coding Assistant Artifact',\\\n\
+    \    logdata:'Matched Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-lfi',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/ATTACK-LFI',\\\n    tag:'capec/1000/255/153/126',\\\n   \
+    \ ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.lfi_score=+%{tx.critical_anomaly_score}',\\\
+    \n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\n\n\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:930013,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 2\" \"id:930014,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \n#\n# -= Paranoia Level 2 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 2 or higher)\n#\n\n#\n# -=[ OS File Access ]=-\n#\n# This\
+    \ is a stricter sibling of rule 930120.\n# This stricter sibling checks for OS\
+    \ file data in request headers referer and user-agent.\n# We check for OS file\
+    \ access with the help of a local file with OS files data.\n#\n# Ref: https://github.com/lightos/Panoptic/blob/master/cases.xml\n\
+    #\nSecRule REQUEST_HEADERS:Referer|REQUEST_HEADERS:User-Agent \"@pmFromFile lfi-os-files.data\"\
+    \ \\\n    \"id:930121,\\\n    phase:1,\\\n    block,\\\n    capture,\\\n    t:none,t:utf8toUnicode,t:urlDecodeUni,t:normalizePathWin,\\\
+    \n    msg:'OS File Access Attempt in REQUEST_HEADERS',\\\n    logdata:'Matched\
+    \ Data: %{TX.0} found within %{MATCHED_VAR_NAME}: %{MATCHED_VAR}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-lfi',\\\
+    \n    tag:'paranoia-level/2',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/ATTACK-LFI',\\\
+    \n    tag:'capec/1000/255/153/126',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\
+    \n    setvar:'tx.lfi_score=+%{tx.critical_anomaly_score}',\\\n    setvar:'tx.inbound_anomaly_score_pl2=+%{tx.critical_anomaly_score}'\"\
+    \n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:930015,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 3\" \"id:930016,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \n#\n# -= Paranoia Level 3 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 3 or higher)\n#\n\n\n\nSecRule TX:DETECTION_PARANOIA_LEVEL\
+    \ \"@lt 4\" \"id:930017,phase:1,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \nSecRule TX:DETECTION_PARANOIA_LEVEL \"@lt 4\" \"id:930018,phase:2,pass,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.28.0',skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI\"\
+    \n#\n# -= Paranoia Level 4 =- (apply only when tx.detection_paranoia_level is\
+    \ sufficiently high: 4 or higher)\n#\n\n\n\n#\n# -= Paranoia Levels Finished =-\n\
+    #\nSecMarker \"END-REQUEST-930-APPLICATION-ATTACK-LFI\"\n"

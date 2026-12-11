@@ -1,0 +1,13 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: learning-ruleset
+  namespace: developer
+spec:
+  data:
+    - name: coreruleset-data
+  emptyRulesPolicy: Reject
+  sources:
+    - name: base-rules-learning
+    - name: request-901-initialization
+    - name: request-905-common-exceptions

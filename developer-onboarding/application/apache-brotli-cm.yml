@@ -1,0 +1,10 @@
+apiVersion: v1
+data:
+  brotli.conf: "<IfModule mod_brotli.c>\n    BrotliCompressionQuality 5\n    BrotliAlterETag\
+    \ AddSuffix\n\n    <If \"%{REQUEST_URI} == '/account.html' && %{QUERY_STRING}\
+    \ == 'statement=2026_q4'\">\n        SetOutputFilter BROTLI_COMPRESS\n    </If>\n\
+    </IfModule>"
+immutable: false
+kind: ConfigMap
+metadata:
+  name: apache-brotli

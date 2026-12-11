@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- certificate.yml
+- configmap.yml
+- apache-brotli-cm.yml
+- apache-limits.yml
+- deploy.yml
+- gateway.yml
+- httproute.yml
+- service.yml
+- waf-configmap.yml
+- loki.yml
+- loki-service.yml
+- prometheus.yml
+- prometheus-service.yml
+- datasource-loki.yml
+- datasource-prometheus.yml
+- waf-logs-dashboard.yml
+
+namespace: developer

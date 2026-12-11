@@ -1,0 +1,10 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: block-attack
+  namespace: developer
+spec:
+  rules: 'SecRule ARGS "@contains attack"       "id:1001,      phase:2,      deny,      status:403,      msg:''Blocked:
+    attack keyword detected''"
+
+    '

@@ -1,0 +1,41 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: learning-ruleset
+  namespace: developer
+spec:
+  data:
+    - name: coreruleset-data
+  emptyRulesPolicy: Reject
+  sources:
+    - name: base-rules-learning
+    - name: block-attack
+    - name: brotli-detect-cve-2026-111497
+    - name: header-limits
+    - name: request-901-initialization
+    - name: request-905-common-exceptions
+    - name: request-911-method-enforcement
+    - name: request-913-scanner-detection
+    - name: request-920-protocol-enforcement
+    - name: request-921-protocol-attack
+    - name: request-922-multipart-attack
+    - name: request-930-application-attack-lfi
+    - name: request-931-application-attack-rfi
+    - name: request-932-application-attack-rce
+    - name: request-933-application-attack-php
+    - name: request-934-application-attack-generic
+    - name: request-941-application-attack-xss
+    - name: request-942-application-attack-sqli
+    - name: request-943-application-attack-session-fixation
+    - name: request-944-application-attack-java
+    - name: request-949-blocking-evaluation
+    - name: request-999-common-exceptions-after
+    - name: response-950-data-leakages
+    - name: response-951-data-leakages-sql
+    - name: response-952-data-leakages-java
+    - name: response-953-data-leakages-php
+    - name: response-954-data-leakages-iis
+    - name: response-955-web-shells
+    - name: response-956-data-leakages-ruby
+    - name: response-959-blocking-evaluation
+

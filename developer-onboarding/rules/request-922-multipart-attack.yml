@@ -1,0 +1,62 @@
+apiVersion: waf.k8s.coraza.io/v1alpha1
+kind: RuleSource
+metadata:
+  name: request-922-multipart-attack
+  namespace: developer
+spec:
+  rules: "# ------------------------------------------------------------------------\n\
+    # OWASP CRS ver.4.28.0\n# Copyright (c) 2006-2020 Trustwave and contributors.\
+    \ All rights reserved.\n# Copyright (c) 2021-2026 CRS project. All rights reserved.\n\
+    #\n# The OWASP CRS is distributed under\n# Apache Software License (ASL) version\
+    \ 2\n# Please see the enclosed LICENSE file for full details.\n# ------------------------------------------------------------------------\n\
+    \n#\n# -= Paranoia Level 0 (empty) =- (apply unconditionally)\n#\n\n# This file\
+    \ is to address the 3UWMWA6W vulnerability.\n# It requires ModSecurity version\
+    \ 2.9.6 or 3.0.8 (or an updated version with backports\n# of the security fixes\
+    \ in these versions) or a compatible engine supporting these changes.\n#\n# If\
+    \ you cannot upgrade ModSecurity, this file will cause ModSecurity to fail to\
+    \ start.\n# In that case, you can temporarily delete this file. However, you will\
+    \ be missing\n# protection from these rules. Therefore, we recommend upgrading\
+    \ your engine instead.\n\n# The rules in this file will be part of the 920 / 921\
+    \ in the future.\n\n# Only allow specific charsets when using \"_charset_\"\n\
+    # Note: this is in phase:2 because these are headers that come in the body\nSecRule\
+    \ &MULTIPART_PART_HEADERS:_charset_ \"!@eq 0\" \\\n    \"id:922100,\\\n    phase:2,\\\
+    \n    block,\\\n    t:none,\\\n    msg:'Multipart content type global _charset_\
+    \ definition is not allowed by policy',\\\n    logdata:'Matched Data: %{ARGS._charset_}',\\\
+    \n    tag:'application-multi',\\\n    tag:'language-multi',\\\n    tag:'platform-multi',\\\
+    \n    tag:'attack-multipart-header',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/MULTIPART-ATTACK',\\\n    tag:'capec/1000/255/153',\\\n \
+    \   ver:'OWASP_CRS/4.28.0',\\\n    severity:'CRITICAL',\\\n    setvar:'tx.922100_charset=|%{ARGS._charset_}|',\\\
+    \n    chain\"\n    SecRule TX:922100_CHARSET \"!@within %{tx.allowed_request_content_type_charset}\"\
+    \ \\\n        \"t:lowercase,\\\n        setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n\n# Only allow specific charsets same as Rule 920600\n# Note: this is in phase:2\
+    \ because these are headers that come in the body\n#\n# How do these rules work:\n\
+    # * rule 922140 sets the multipart counter TX variable to 0\n#   note that this\
+    \ is why does not matter if more parts have the same name - see rule's test\n\
+    # * rule 922150 collects all multipart headers' 'Content-Type' value\n#   eg.\
+    \ 'text/plain; charset=utf-8'\n# * rule 922110 checks all the collected headers'\
+    \ content type and charset\n#\nSecRule &MULTIPART_PART_HEADERS \"@gt 0\" \\\n\
+    \    \"id:922140,\\\n    phase:2,\\\n    pass,\\\n    t:none,\\\n    nolog,\\\n\
+    \    tag:'attack-multipart-header',\\\n    tag:'OWASP_CRS',\\\n    tag:'OWASP_CRS/MULTIPART-ATTACK',\\\
+    \n    ver:'OWASP_CRS/4.28.0',\\\n    setvar:'tx.multipart_headers_content_counter=0'\"\
+    \n\nSecRule MULTIPART_PART_HEADERS \"@rx ^content-type\\s*:\\s*(.*)$\" \\\n  \
+    \  \"id:922150,\\\n    phase:2,\\\n    pass,\\\n    capture,\\\n    t:none,t:lowercase,\\\
+    \n    nolog,\\\n    tag:'attack-multipart-header',\\\n    tag:'OWASP_CRS',\\\n\
+    \    tag:'OWASP_CRS/MULTIPART-ATTACK',\\\n    ver:'OWASP_CRS/4.28.0',\\\n    setvar:'tx.multipart_headers_content_types_%{tx.multipart_headers_content_counter}=%{tx.1}',\\\
+    \n    setvar:'tx.multipart_headers_content_counter=+1'\"\n\n# Regular expression\
+    \ generated from regex-assembly/922110.ra.\n# To update the regular expression\
+    \ run the following shell script\n# (consult https://coreruleset.org/docs/development/regex_assembly/\
+    \ for details):\n#   crs-toolchain regex update 922110\n\n# Content-Transfer-Encoding\
+    \ was deprecated by rfc7578 in 2015 and should not be used (see: https://www.rfc-editor.org/rfc/rfc7578#section-4.7)\n\
+    # Note: this is in phase:2 because these are headers that come in the body\nSecRule\
+    \ MULTIPART_PART_HEADERS \"@rx content-transfer-encoding:(.*)\" \\\n    \"id:922120,\\\
+    \n    phase:2,\\\n    block,\\\n    capture,\\\n    t:none,t:lowercase,\\\n  \
+    \  msg:'Content-Transfer-Encoding was deprecated by rfc7578 in 2015 and should\
+    \ not be used',\\\n    logdata:'Matched Data: %{TX.0}',\\\n    tag:'application-multi',\\\
+    \n    tag:'language-multi',\\\n    tag:'platform-multi',\\\n    tag:'attack-multipart-header',\\\
+    \n    tag:'attack-deprecated-header',\\\n    tag:'paranoia-level/1',\\\n    tag:'OWASP_CRS',\\\
+    \n    tag:'OWASP_CRS/MULTIPART-ATTACK',\\\n    tag:'capec/272/220',\\\n    ver:'OWASP_CRS/4.28.0',\\\
+    \n    severity:'CRITICAL',\\\n    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'\"\
+    \n\n# Multipart header names can't contain any characters outside of range 33\
+    \ and 126,\n# excluding 58 (':') which is the separator.\n# RFC 2045 refers RFC\
+    \ 822 about the header syntax.\n# Note: this is in phase:2 because these are headers\
+    \ that come in the body\n"
