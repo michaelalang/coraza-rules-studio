@@ -1,9 +1,9 @@
-import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, uniqueSourceName, workspaceDirty } from "./cr.js";
+import { blankSource, classifyClusterEdits, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, sourceRulesBlank, uniqueSourceName, workspaceDirty } from "./cr.js";
 import { blankRow, builderFromLinks, builderPhasePlan, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, phasePlan, resolvePhase, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { requestFromCurl } from "./curl.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
 import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
-import { cloneLinks, emptyActions, rulesTextFromPieces, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
+import { cloneLinks, emptyActions, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
 import { isBaseConfiguration, isStudioRule, sourceMeta } from "./catalog.js";
 import { HOST_SOURCE, clusterContextAction, describeHostContext, engineActionText, engineBindings, hostMessageOk, readinessMap, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
@@ -409,8 +409,7 @@ function deleteOwned(doc, piece) {
   if (!confirm(`Delete this ${label}?\n\n${title}\n\nIt will be removed from the export.`)) return;
   doc.pieces = doc.pieces.filter((item) => item.uid !== piece.uid);
   doc.dirty = true;
-  const rulesLeft = doc.pieces.some((item) => item.type === "rule");
-  if (!rulesLeft && doc.name.startsWith("virtual-patch-")) removeSource(state.ws, doc);
+  if (sourceRulesBlank(doc)) removeSource(state.ws, doc);
   if (state.builder?.uid === piece.uid) state.builder = null;
   if (state.editor?.uid === piece.uid) state.editor = null;
   persist();
@@ -2308,21 +2307,6 @@ function editingClusterFile() {
   return clusterLoaded && clusterWritable && clusterFileOpen() && state.fileId === clusterFileId;
 }
 
-function specForDoc(doc) {
-  if (doc.kind === "RuleSource") return { rules: rulesTextFromPieces(doc.pieces) };
-  if (doc.kind === "RuleSet") {
-    const spec = { sources: (doc.sources || []).map((item) => ({ name: item.name })) };
-    if (doc.data?.length) spec.data = doc.data.map((item) => ({ name: item.name }));
-    return spec;
-  }
-  if (doc.kind === "RuleData") {
-    const files = {};
-    for (const file of doc.files || []) files[file.name] = file.dirty && file.generated != null ? file.generated : file.text;
-    return { files };
-  }
-  return null;
-}
-
 function sealWorkspace() {
   if (!state.ws) return;
   for (const doc of state.ws.docs) {
@@ -2432,21 +2416,16 @@ function onToggle(event) {
 
 function publishClusterEdits(updatedDocs, deletedDocs, message) {
   if (!editingClusterFile()) return false;
-  const deleted = (deletedDocs || []).filter(Boolean);
-  const updated = (updatedDocs || []).filter((doc) => doc && !deleted.includes(doc));
-  const changes = [
-    ...updated.map((doc) => ({ kind: doc.kind, name: doc.name, spec: specForDoc(doc) })).filter((item) => item.spec),
-    ...deleted.map((doc) => ({ kind: doc.kind, name: doc.name, deleted: true })),
-  ];
-  if (!changes.length) return false;
-  expectedSave = changes;
+  const changes = classifyClusterEdits(updatedDocs, deletedDocs);
+  if (!changes.updated.length && !changes.deleted.length) return false;
+  expectedSave = [...changes.updated, ...changes.deleted];
   awaitingSave = true;
   window.postMessage({
     source: HOST_SOURCE,
     type: "save",
     namespace: clusterNamespace,
-    updated: changes.filter((item) => !item.deleted).map(({ kind, name, spec }) => ({ kind, name, spec })),
-    deleted: changes.filter((item) => item.deleted).map(({ kind, name }) => ({ kind, name })),
+    updated: changes.updated,
+    deleted: changes.deleted,
   }, window.location.origin);
   toast(message || `Saving this change in ${clusterNamespace}.`);
   return true;

@@ -394,7 +394,10 @@ export function splitRules(text) {
 }
 
 export function rulesTextFromPieces(pieces) {
-  return pieces.map((piece) => (piece.type === "rule" && piece.dirty ? piece.generated : piece.text)).join("\n");
+  return (pieces || []).map((piece) => {
+    if (piece.type === "rule" && piece.dirty && piece.generated != null) return piece.generated;
+    return piece.text || "";
+  }).join("\n");
 }
 
 const QUOTED_ACTION_KEYS = new Set(["msg", "logdata", "tag", "ver", "setvar", "severity"]);

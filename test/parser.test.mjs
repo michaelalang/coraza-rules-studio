@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { isStudioRule } from "../js/catalog.js";
-import { blankSource, ensureRuleSet, extractPiece, injectYaml, movePiece, parseWorkspace, removeSource, serializeWorkspace, singleRuleSource } from "../js/cr.js";
+import { blankSource, classifyClusterEdits, ensureRuleSet, extractPiece, injectYaml, movePiece, parseWorkspace, removeSource, serializeWorkspace, singleRuleSource, sourceRulesBlank } from "../js/cr.js";
 import { buildVirtualPatch } from "../js/incident.js";
 import { headingFromGap, sentenceFor } from "../js/summary.js";
 import {
@@ -299,6 +299,70 @@ test("a downloaded rule includes the loaded RuleSet", () => {
   });
   const second = parseWorkspace(again.replace(/^#.*\n/, ""));
   assert.equal(second.docs[1].sources.filter((item) => item.name === "base-rules").length, 1);
+});
+
+test("deleting the last rule deletes the RuleSource instead of writing an empty spec", () => {
+  const yaml = [
+    "apiVersion: waf.k8s.coraza.io/v1alpha1",
+    "kind: RuleSource",
+    "metadata:",
+    "  name: block-attack",
+    "spec:",
+    "  rules: |",
+    "    SecRule ARGS \"@contains attack\" \"id:1001,phase:2,deny,status:403,msg:'Blocked'\"",
+    "---",
+    "apiVersion: waf.k8s.coraza.io/v1alpha1",
+    "kind: RuleSet",
+    "metadata:",
+    "  name: learning-ruleset",
+    "spec:",
+    "  sources:",
+    "    - name: base-rules",
+    "    - name: block-attack",
+    "",
+  ].join("\n");
+  const ws = parseWorkspace(yaml);
+  const doc = ws.docs.find((item) => item.name === "block-attack");
+  const piece = doc.pieces.find((item) => item.type === "rule");
+  doc.pieces = doc.pieces.filter((item) => item.uid !== piece.uid);
+  doc.dirty = true;
+  assert.equal(sourceRulesBlank(doc), true);
+  removeSource(ws, doc);
+  const ruleset = ws.docs.find((item) => item.kind === "RuleSet");
+  const edits = classifyClusterEdits([ruleset], [doc]);
+  assert.deepEqual(edits.deleted.map((item) => `${item.kind}/${item.name}`), ["RuleSource/block-attack"]);
+  assert.equal(edits.updated.length, 1);
+  assert.equal(edits.updated[0].kind, "RuleSet");
+  assert.deepEqual(edits.updated[0].spec.sources, [{ name: "base-rules" }]);
+});
+
+test("an empty rule spec is a delete, and one remaining rule is an update", () => {
+  const empty = classifyClusterEdits([{ kind: "RuleSource", name: "block-attack", pieces: [{ type: "gap", text: "" }] }], []);
+  assert.equal(empty.updated.length, 0);
+  assert.equal(empty.deleted[0].deleted, true);
+  const ruleset = classifyClusterEdits([{ kind: "RuleSet", name: "learning-ruleset", sources: [] }], []);
+  assert.equal(ruleset.updated.length, 0);
+  assert.equal(ruleset.deleted[0].name, "learning-ruleset");
+  const yaml = [
+    "apiVersion: waf.k8s.coraza.io/v1alpha1",
+    "kind: RuleSource",
+    "metadata:",
+    "  name: header-limits",
+    "spec:",
+    "  rules: |",
+    "    SecRule &REQUEST_HEADERS \"@gt 50\" \"id:10001,phase:1,deny,msg:'too many'\"",
+    "",
+    "    SecRule REQUEST_HEADERS:User-Agent \"@streq curl\" \"id:10002,phase:1,deny,msg:'curl'\"",
+    "",
+  ].join("\n");
+  const ws = parseWorkspace(yaml);
+  const doc = ws.docs[0];
+  const gone = doc.pieces.find((item) => item.links?.[0]?.actions?.id === "10002");
+  doc.pieces = doc.pieces.filter((item) => item.uid !== gone.uid);
+  const edits = classifyClusterEdits([doc], []);
+  assert.equal(edits.deleted.length, 0);
+  assert.match(edits.updated[0].spec.rules, /id:10001/);
+  assert.doesNotMatch(edits.updated[0].spec.rules, /id:10002/);
 });
 
 test("deleting a virtual patch source removes it from the rule set", () => {

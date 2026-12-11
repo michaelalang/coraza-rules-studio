@@ -439,8 +439,11 @@ export function emitDoc(doc) {
 export function specForDoc(doc) {
   if (doc?.kind === "RuleSource") return { rules: rulesTextFromPieces(doc.pieces || []) };
   if (doc?.kind === "RuleSet") {
-    const spec = { sources: (doc.sources || []).map((item) => ({ name: item.name })) };
-    if (doc.data?.length) spec.data = doc.data.map((item) => ({ name: item.name }));
+    const spec = {
+      sources: (doc.sources || []).filter((item) => item?.name).map((item) => ({ name: item.name })),
+    };
+    const data = (doc.data || []).filter((item) => item?.name).map((item) => ({ name: item.name }));
+    if (data.length) spec.data = data;
     return spec;
   }
   if (doc?.kind === "RuleData") {
@@ -449,6 +452,51 @@ export function specForDoc(doc) {
     return { files };
   }
   return null;
+}
+
+// RuleSource.spec.rules has minLength 1. An empty string is rejected and the object stays.
+export function sourceRulesBlank(doc) {
+  return doc?.kind === "RuleSource" && !rulesTextFromPieces(doc.pieces || []).trim();
+}
+
+function rulesetNamesBlank(doc) {
+  return doc?.kind === "RuleSet" && !(doc.sources || []).some((item) => String(item?.name || "").trim());
+}
+
+export function classifyClusterEdits(updatedDocs, deletedDocs) {
+  const deleted = [];
+  const seen = new Set();
+  const pushDeleted = (doc) => {
+    const kind = doc?.kind;
+    const name = doc?.name;
+    if (!kind || !name) return;
+    const key = `${kind}/${name}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    deleted.push({ kind, name, deleted: true });
+  };
+  for (const doc of deletedDocs || []) pushDeleted(doc);
+  const updated = [];
+  for (const doc of updatedDocs || []) {
+    if (!doc?.kind || !doc?.name || seen.has(`${doc.kind}/${doc.name}`)) continue;
+    if (sourceRulesBlank(doc) || rulesetNamesBlank(doc)) {
+      pushDeleted(doc);
+      continue;
+    }
+    const spec = specForDoc(doc);
+    if (!spec) continue;
+    if (doc.kind === "RuleSource" && !String(spec.rules || "").trim()) {
+      pushDeleted(doc);
+      continue;
+    }
+    if (doc.kind === "RuleSet" && !(spec.sources || []).length) {
+      pushDeleted(doc);
+      continue;
+    }
+    updated.push({ kind: doc.kind, name: doc.name, spec });
+  }
+  updated.sort((left, right) => (left.kind === "RuleSet" ? 1 : 0) - (right.kind === "RuleSet" ? 1 : 0));
+  return { updated, deleted };
 }
 
 export function fileSourceOrder(ws) {

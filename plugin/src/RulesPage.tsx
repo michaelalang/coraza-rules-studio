@@ -247,15 +247,8 @@ function useSignedInRules(namespace: string, selected: boolean) {
     const gate = ++saveLock.current;
     const errors: string[] = [];
     let items = stateRef.current.items.slice();
-    for (const item of message.deleted || []) {
-      try {
-        await consoleFetchJSON.delete(resourceUrl(namespace, item.kind, item.name));
-        items = items.filter((entry) => !(entry.kind === item.kind && entry.metadata?.name === item.name));
-      } catch (error) {
-        if (statusCode(error) !== 404) errors.push(errorText(error));
-      }
-    }
-    for (const item of message.updated || []) {
+    const updates = [...(message.updated || [])].sort((left, right) => (left.kind === "RuleSet" ? 1 : 0) - (right.kind === "RuleSet" ? 1 : 0));
+    for (const item of updates) {
       const current = items.find((entry) => entry.kind === item.kind && entry.metadata?.name === item.name);
       try {
         const saved = await saveResource(namespace, item, current);
@@ -264,6 +257,14 @@ function useSignedInRules(namespace: string, selected: boolean) {
         else items = [...items, saved];
       } catch (error) {
         errors.push(errorText(error));
+      }
+    }
+    for (const item of message.deleted || []) {
+      try {
+        await consoleFetchJSON.delete(resourceUrl(namespace, item.kind, item.name));
+        items = items.filter((entry) => !(entry.kind === item.kind && entry.metadata?.name === item.name));
+      } catch (error) {
+        if (statusCode(error) !== 404) errors.push(errorText(error));
       }
     }
     if (gate !== saveLock.current) return { ok: false, error: "A newer rule change replaced this one." };

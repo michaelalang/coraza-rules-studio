@@ -1,5 +1,5 @@
 import { clusterNames, engineActionText, engineBindings, yamlFromClusterItems } from "./cluster.js";
-import { blankSource, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, specForDoc, uniqueSourceName, workspaceDirty } from "./cr.js";
+import { blankSource, classifyClusterEdits, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, sourceRulesBlank, uniqueSourceName, workspaceDirty } from "./cr.js";
 import { canWrite, checkApi, listNamespaces, loadNamespaceItems, proxyAvailable, saveChanges } from "./k8s.js";
 import { connectionFromKubeconfig, connectionFromToken, kubeconfigContexts, namespaceFromToken } from "./kube.js";
 import { cloneAppliedRules, setEngineLearning } from "./learning.js";
@@ -419,8 +419,7 @@ function deleteOwned(doc, piece) {
   if (!confirm(`Delete this ${label}?\n\n${title}\n\nIt will be removed from the export.`)) return;
   doc.pieces = doc.pieces.filter((item) => item.uid !== piece.uid);
   doc.dirty = true;
-  const rulesLeft = doc.pieces.some((item) => item.type === "rule");
-  if (!rulesLeft && doc.name.startsWith("virtual-patch-")) removeSource(state.ws, doc);
+  if (sourceRulesBlank(doc)) removeSource(state.ws, doc);
   if (state.builder?.uid === piece.uid) state.builder = null;
   if (state.editor?.uid === piece.uid) state.editor = null;
   persist();
@@ -2389,17 +2388,12 @@ function docIsDirty(doc) {
 
 function changesFromWorkspace() {
   const docs = (state.ws?.docs || []).filter((doc) => ["RuleSource", "RuleData", "RuleSet"].includes(doc.kind));
-  const updated = [];
-  for (const doc of docs) {
-    if (!docIsDirty(doc) || !doc.name) continue;
-    const spec = specForDoc(doc);
-    if (spec) updated.push({ kind: doc.kind, name: doc.name, spec });
-  }
+  const dirty = docs.filter((doc) => docIsDirty(doc) && doc.name);
   const present = new Set(docs.filter((doc) => doc.name).map((doc) => `${doc.kind}/${doc.name}`));
-  const deleted = clusterBaseline
+  const missing = clusterBaseline
     .filter((item) => item?.name && !present.has(`${item.kind}/${item.name}`))
     .map((item) => ({ kind: item.kind, name: item.name, deleted: true }));
-  return { updated, deleted };
+  return classifyClusterEdits(dirty, missing);
 }
 
 function setClusterMode(mode) {
