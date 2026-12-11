@@ -1,0 +1,32 @@
+[
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/rules-studio",
+      "component": {
+        "$codeRef": "RulesPage"
+      }
+    }
+  },
+  {
+    "type": "console.navigation/href",
+    "properties": {
+      "id": "rules-studio",
+      "name": "Rule Studio",
+      "href": "/rules-studio",
+      "perspective": "admin",
+      "section": "observe"
+    }
+  },
+  {
+    "type": "console.navigation/href",
+    "properties": {
+      "id": "dev-rules-studio",
+      "name": "Rule Studio",
+      "href": "/rules-studio",
+      "perspective": "dev",
+      "section": "resources"
+    }
+  }
+]

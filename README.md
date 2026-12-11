@@ -4,16 +4,19 @@ Rule Studio is a no-build vanilla ESM UI in `rules-studio/` for authoring Coraza
 
 ## Run
 
+Both images build from this branch. `Dockerfile.standalone` serves the studio and the cluster proxy. `Dockerfile.console` serves the OpenShift console plugin and the studio page that the console mounts.
+
 ```sh
-podman build -f Dockerfile -t quay.io/rhn_support_milang/rules-studio:v0.0.2
-podman push quay.io/rhn_support_milang/rules-studio:v0.0.2
+podman build -f Dockerfile.standalone -t quay.io/rhn_support_milang/rules-studio:v0.0.2
+podman build -f Dockerfile.console -t quay.io/rhn_support_milang/rules-studio:v0.0.3-ocp
 podman run -d --name rules-studio --rm --replace -p 8080:8080 quay.io/rhn_support_milang/rules-studio:v0.0.2
 ```
 
 ## Layout
 
-- `index.html`, `css/studio.css`, `js/app.js` — shell, theme, files, clicks, persistence
-- `js/views.js` — all HTML
+- `index.html`, `css/studio.css`, `js/app.js` — standalone shell, theme, files, clicks, persistence
+- `index.console.html`, `js/app.console.js`, `js/views.console.js` — the same studio mounted by the OpenShift console
+- `js/views.js` — standalone HTML
 - `js/cr.js` — YAML CR parse and emit
 - `js/seclang.js` — SecLang parse and serialize
 - `js/builder.js`, `js/incident.js` — new rule and virtual patch

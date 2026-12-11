@@ -1,0 +1,164 @@
+# OpenShift console plugin for Rule Studio.
+# Apply, then enable it on the console operator:
+#   oc apply -f rules-studio/k8s/console-plugin.yaml
+# The rules themselves are read in the browser from the namespace selected
+# in the console, using that user's own permissions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rules-studio
+  labels:
+    openshift.io/cluster-monitoring: "true"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rules-studio
+  namespace: rules-studio
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rules-studio
+  namespace: rules-studio
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: rules-studio-serving-cert
+  labels:
+    app: rules-studio
+spec:
+  selector:
+    app: rules-studio
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rules-studio
+  namespace: rules-studio
+  labels:
+    app: rules-studio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rules-studio
+  template:
+    metadata:
+      labels:
+        app: rules-studio
+    spec:
+      serviceAccountName: rules-studio
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rules-studio
+          image: quay.io/rhn_support_milang/rules-studio:v0.0.3-ocp
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /plugin-manifest.json
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: serving-cert
+              mountPath: /etc/tls
+              readOnly: true
+      volumes:
+        - name: serving-cert
+          secret:
+            secretName: rules-studio-serving-cert
+            defaultMode: 0444
+---
+apiVersion: console.openshift.io/v1
+kind: ConsolePlugin
+metadata:
+  name: rules-studio
+spec:
+  displayName: Rule Studio
+  backend:
+    type: Service
+    service:
+      name: rules-studio
+      namespace: rules-studio
+      port: 8443
+      basePath: /
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rules-studio-console
+  namespace: rules-studio
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rules-studio-console
+rules:
+  - apiGroups: ["operator.openshift.io"]
+    resources: ["consoles"]
+    resourceNames: ["cluster"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rules-studio-console
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rules-studio-console
+subjects:
+  - kind: ServiceAccount
+    name: rules-studio-console
+    namespace: rules-studio
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rules-studio-enable
+  namespace: rules-studio
+spec:
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      serviceAccountName: rules-studio-console
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: enable
+          image: registry.redhat.io/openshift4/ose-cli:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              if oc get consoles.operator.openshift.io cluster -o jsonpath='{.spec.plugins}' | grep -qw rules-studio; then
+                echo "Rule Studio is already enabled"
+                exit 0
+              fi
+              if [ -z "$(oc get consoles.operator.openshift.io cluster -o jsonpath='{.spec.plugins}')" ]; then
+                oc patch consoles.operator.openshift.io cluster --type=merge -p '{"spec":{"plugins":["rules-studio"]}}'
+              else
+                oc patch consoles.operator.openshift.io cluster --type=json -p '[{"op":"add","path":"/spec/plugins/-","value":"rules-studio"}]'
+              fi

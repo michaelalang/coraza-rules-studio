@@ -1,7 +1,81 @@
-// Cluster objects shared by the standalone client. Engines stay beside the
-// workspace: a RuleSet is what an engine runs, and the engine itself is not a rule file.
+// Cluster objects shared by the standalone client and the OpenShift console.
+// Engines stay beside the workspace: a RuleSet is what an engine runs, and the
+// engine itself is not a rule file. The console page posts one namespace here.
 
+export const HOST_SOURCE = "openshift-rules-studio";
+
+const RESOURCES = ["rulesources", "rulesets", "ruledata"];
+const WRITE_VERBS = ["create", "update", "patch", "delete"];
 const KIND_ORDER = { RuleSource: 0, RuleData: 1, RuleSet: 2 };
+
+export function hostMessageOk(data) {
+  return Boolean(data && typeof data === "object" && data.source === HOST_SOURCE);
+}
+
+export function accessSummary(reviews) {
+  const loading = RESOURCES.some((name) => {
+    const review = reviews?.[name];
+    if (!review) return true;
+    return ["list", ...WRITE_VERBS].some((verb) => review[verb] == null);
+  });
+  if (loading) return { loading: true, readOnly: false, listDenied: false };
+  const listDenied = RESOURCES.every((name) => reviews[name].list === false);
+  const canWrite = RESOURCES.some((name) => WRITE_VERBS.some((verb) => reviews[name][verb] === true));
+  return { loading: false, listDenied, readOnly: !listDenied && !canWrite };
+}
+
+export function describeHostContext(message) {
+  if (!message || message.allNamespaces || !message.namespace) {
+    return {
+      tone: "warning",
+      title: "Select a namespace",
+      text: "Rule Studio reads Coraza rules only from the namespace selected in the OpenShift console. Choose one namespace. All namespaces is not used.",
+    };
+  }
+  if (message.error) {
+    return { tone: "danger", title: "Cannot read rules", text: String(message.error) };
+  }
+  if (message.readOnly) {
+    return {
+      tone: "warning",
+      title: "Read-only access",
+      text: `You have read-only access in namespace ${message.namespace}. Rules are loaded from this namespace only. You can review them here. Changes cannot be saved to the cluster.`,
+    };
+  }
+  return { tone: "", title: "", text: "" };
+}
+
+export function clusterContextAction({ pending = false, error = "", sameBaseline = false, dirty = false, awaitingSave = false, saveMatches = false } = {}) {
+  if (pending) return "ignore";
+  if (error) return "banner";
+  if (awaitingSave) return saveMatches ? "adopt" : "keep";
+  if (sameBaseline) return "banner";
+  if (dirty) return "keep";
+  return "replace";
+}
+
+export function savedClusterMatches(items, expected) {
+  if (!Array.isArray(expected) || !expected.length) return false;
+  return expected.every((want) => {
+    const found = (items || []).find((item) => item?.kind === want.kind && (item.metadata?.name || item.name || "") === want.name);
+    if (want.deleted) return !found;
+    if (!found) return false;
+    const spec = want.spec || {};
+    if (Object.prototype.hasOwnProperty.call(spec, "rules")) {
+      return String(found.spec?.rules ?? "").replace(/\s*$/, "") === String(spec.rules ?? "").replace(/\s*$/, "");
+    }
+    if (spec.sources) {
+      const names = (found.spec?.sources || []).map((item) => item?.name || "");
+      const wanted = spec.sources.map((item) => item?.name || "");
+      return names.join("\0") === wanted.join("\0");
+    }
+    if (spec.files) {
+      const foundFiles = found.spec?.files || {};
+      return Object.entries(spec.files).every(([name, text]) => String(foundFiles[name] ?? "").replace(/\s*$/, "") === String(text ?? "").replace(/\s*$/, ""));
+    }
+    return false;
+  });
+}
 
 function yamlScalar(value) {
   const text = String(value ?? "");
