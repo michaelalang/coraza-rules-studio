@@ -1,3 +1,4 @@
+import { bundleMode, bundleModeSummary } from "./bundle.js";
 import { BUILDER_EXAMPLES, COMPARES, PLACES, builderPhasePlan, builderPreview, builderSentence, compareById, linksFromBuilder, phasePlan, placeById, valuePlaceholder } from "./builder.js";
 import { CONFIG_TITLES, OPERATORS, OUTCOMES, RECIPES, SCORE_PRESETS, TARGETS, TRANSFORMS, isBaseConfiguration, isStudioRule, operatorChoices, phaseChoices, sourceMeta } from "./catalog.js";
 import { engineActionText } from "./cluster.js";
@@ -134,6 +135,15 @@ function folder(state, key, fallback, summary, body, extra = "") {
 
 function navBlock(label, body, tone = "") {
   return `<section class="studio-nav-block${tone ? ` studio-nav-block--${tone}` : ""}" aria-label="${esc(label)}"><p class="studio-nav-block__label">${esc(label)}</p>${body}</section>`;
+}
+
+function referenceNav(state) {
+  const dataDocs = (state.ws?.docs || []).filter((doc) => doc.kind === "RuleData");
+  const currentId = state.view.name === "data" ? (state.view.docId || dataDocs[0]?.id || "") : "";
+  const items = dataDocs.map((doc) => navButton(currentId === doc.id, `data-nav="data" data-id="${esc(doc.id)}"`, dataDocs.length > 1 ? esc(doc.name) : "Phrase lists", doc.files.length, doc.dirty)).join("");
+  const adding = state.view.name === "data-create";
+  const add = `<li class="pf-v6-c-nav__item"><button class="pf-v6-c-nav__link${adding ? " pf-m-current" : ""}" type="button" data-action="create-data"${adding ? ` aria-current="page"` : ""}><span class="pf-v6-c-nav__link-text">Add phrase list</span></button></li>`;
+  return `${items}${add}`;
 }
 
 function selectedEngine(state) {
@@ -380,10 +390,7 @@ export function navHtml(state) {
   } else {
     html += navBlock("Rules", navSources(state, ordered, listed, ""));
   }
-  const data = state.ws.docs.find((doc) => doc.kind === "RuleData");
-  if (data) {
-    html += navBlock("Reference data", `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "data", `data-nav="data" data-id="${esc(data.id)}"`, "Phrase lists", data.files.length, data.dirty)}</ul>`, "tool");
-  }
+  html += navBlock("Reference data", `<ul class="pf-v6-c-nav__list" role="list">${referenceNav(state)}</ul>`, "tool");
   const learning = ruleset && engineEnforcement(state.ws, ruleset).learning ? " · Learning" : "";
   html += navBlock("Rule set order", `<ul class="pf-v6-c-nav__list" role="list">${navButton(state.view.name === "order", `data-nav="order"`, `Rule set order${learning}`)}</ul>`, "tool");
   return html;
@@ -422,6 +429,8 @@ function viewPage(state) {
       return orderHtml(state);
     case "data":
       return dataHtml(state);
+    case "data-create":
+      return dataCreateHtml(state);
     default:
       return overviewHtml(state);
   }
@@ -583,7 +592,7 @@ function sourceHtml(state) {
     : isStudioRule(doc.name) ? hint("Delete removes a rule from the export. Deleting the last rule in a virtual patch also removes that patch from the rule set.") : "";
   return `<div class="studio-page">
     ${pageHead(esc(isBaseConfiguration(doc.name, doc) ? "Engine configuration" : meta.chapter), `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}`, esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
-    ${bundled ? `<section class="studio-bundle${listed ? (listed.has(doc.name) ? " studio-in" : " studio-out") : ""}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h2 class="pf-v6-c-title pf-m-xl">${esc(meta.title)}</h2><p>${esc(bundleCopy(doc))}${listed ? (listed.has(doc.name) ? " Both run." : " Neither runs until you add the source.") : ""}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${listed ? `${runsChip(listed, doc.name)}${runsButton(listed, doc.name, count)}` : chip(`${count} rules, one source`, "score")}</div></header>${body}</section>` : body}
+    ${bundled ? `<section class="studio-bundle${listed ? (listed.has(doc.name) ? " studio-in" : " studio-out") : ""}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h2 class="pf-v6-c-title pf-m-xl">${esc(meta.title)}</h2><p>${esc(bundleLead(doc))}${listed ? (listed.has(doc.name) ? " Both run." : " Neither runs until you add the source.") : ""}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${listed ? `${runsChip(listed, doc.name)}${runsButton(listed, doc.name, count)}` : chip(`${count} rules, one source`, "score")}${bundleModeButtons(doc)}</div></header>${body}</section>` : body}
   </div>`;
 }
 
@@ -669,6 +678,25 @@ function bundleCopy(doc) {
   return `${named} are bundled in ${doc.name}. The rule set includes this source, so they run or stop together.`;
 }
 
+function bundleLead(doc) {
+  return bundleCopy(doc) + bundleModeSummary(doc).note;
+}
+
+function bundleModeButtons(doc) {
+  const mode = bundleMode(doc);
+  const buttons = [];
+  if (mode.scoring) buttons.push(button("pf-m-secondary", `data-action="bundle-mode" data-id="${esc(doc.id)}" data-mode="block"`, "Block on match"));
+  if (mode.blocking) buttons.push(button("pf-m-secondary", `data-action="bundle-mode" data-id="${esc(doc.id)}" data-mode="score"`, "Score on match"));
+  const mark = mode.scoring && !mode.blocking
+    ? chip("Scoring", "score")
+    : mode.blocking && !mode.scoring
+      ? chip("Blocking", "bad")
+      : mode.scoring
+        ? chip("Mixed", "warn")
+        : "";
+  return `${mark}${buttons.join("")}`;
+}
+
 function bundleHtml(doc, pieces, names, targets = []) {
   const count = ruleCount(doc);
   const meta = sourceMeta(doc.name);
@@ -678,9 +706,9 @@ function bundleHtml(doc, pieces, names, targets = []) {
     return ruleCard(piece, doc, names, { bundle: true, index: place.index, total: place.total, targets });
   }).join("");
   const partial = pieces.length < count ? ` Showing ${pieces.length} of ${count} here.` : "";
-  const state = !names ? "" : names.has(doc.name) ? " Both run." : " Neither runs until you add the source.";
+  const runNote = !names ? "" : names.has(doc.name) ? " Both run." : " Neither runs until you add the source.";
   const actions = names ? `${runsChip(names, doc.name)}${runsButton(names, doc.name, count)}` : chip(`${count} rules, one source`, "score");
-  return `<section class="studio-bundle${tone}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h3 class="pf-v6-c-title pf-m-lg">${esc(meta.title)}</h3><p>${esc(bundleCopy(doc))}${esc(partial)}${esc(state)}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${actions}</div></header><div class="studio-rules">${cards}</div></section>`;
+  return `<section class="studio-bundle${tone}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h3 class="pf-v6-c-title pf-m-lg">${esc(meta.title)}</h3><p>${esc(bundleLead(doc))}${esc(partial)}${esc(runNote)}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${actions}${bundleModeButtons(doc)}</div></header><div class="studio-rules">${cards}</div></section>`;
 }
 
 function ownedHtml(state) {
@@ -1170,22 +1198,66 @@ function orderHtml(state) {
     const label = count > 1 ? `Add ${sourceMeta(doc.name).title} (${count} rules)` : `Add ${sourceMeta(doc.name).title}`;
     return button("pf-m-secondary", `data-action="add-source" data-name="${esc(doc.name)}"`, esc(label));
   }).join("");
-  const data = ruleset.data.map((item) => `<code>${esc(item.name)}</code>`).join(", ");
   return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A rule you add is placed below the engine configuration so it runs after setup.")}
     ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>
     ${extras ? `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Not in the rule set</h2>${hint("These sources are in the file but the operator will not compile them until they are listed.")}<div class="pf-v6-l-flex pf-m-space-items-sm">${extras}</div></section>` : ""}
-    ${data ? hint(`Phrase lists: ${data}`) : ""}</div>`;
+    ${dataSection(state, ruleset)}</div>`;
+}
+
+function dataSection(state, ruleset) {
+  const docs = (state.ws?.docs || []).filter((doc) => doc.kind === "RuleData");
+  const listed = new Set((ruleset?.data || []).map((item) => item.name));
+  const rows = docs.map((doc) => {
+    const on = listed.has(doc.name);
+    const files = doc.files.length === 1 ? "1 file" : `${doc.files.length} files`;
+    return `<div class="pf-v6-c-data-list__item${on ? " studio-in" : " studio-out"}" role="listitem"><div class="pf-v6-c-data-list__item-row"><div class="pf-v6-c-data-list__item-content"><div class="pf-v6-c-data-list__cell"><strong>${esc(doc.name)}</strong> ${chip(on ? "Loaded" : "Not loaded", on ? "ok" : "warn")}<div class="pf-v6-c-helper-text">${files}</div></div></div><div class="pf-v6-c-data-list__item-action">${button("pf-m-link pf-m-inline", `data-nav="data" data-id="${esc(doc.id)}"`, "Open")} ${button("pf-m-link pf-m-inline", `data-action="toggle-data" data-name="${esc(doc.name)}"`, on ? "Remove from rule set" : "Add to rule set")}</div></div></div>`;
+  }).join("");
+  const missing = [...listed].filter((name) => !docs.some((doc) => doc.name === name));
+  const missingNote = missing.length ? hint(`Listed on the rule set, and not in this namespace: ${missing.map((name) => `<code>${esc(name)}</code>`).join(", ")}.`) : "";
+  return `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Phrase lists</h2>${hint("Reference data is a RuleData object. The rule set loads it so <code>@pmFromFile</code> can read the file names.")}${rows ? `<div class="pf-v6-c-data-list" role="list">${rows}</div>` : hint("None yet.")}${missingNote}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create-data"`, "Add phrase list")}</div></section>`;
+}
+
+function dataMembership(state, doc) {
+  const ruleset = rulesetFor(state);
+  if (!ruleset) return hint("Open a rule set to load this phrase list.");
+  const on = (ruleset.data || []).some((item) => item.name === doc.name);
+  const title = on
+    ? `On ${ruleset.name}. The operator loads these files for @pmFromFile.`
+    : `Not on ${ruleset.name}. These files stay unused until you add this list.`;
+  return `<div class="pf-v6-c-alert ${on ? "pf-m-success" : "pf-m-warning"}" aria-label="${on ? "On the rule set" : "Not on the rule set"}"><p class="pf-v6-c-alert__title">${esc(title)}</p><div class="pf-v6-c-alert__action">${button("pf-m-secondary", `data-action="toggle-data" data-name="${esc(doc.name)}"`, on ? "Remove from rule set" : "Add to rule set")}</div></div>`;
+}
+
+function dataCreateHtml(state) {
+  const ruleset = rulesetFor(state);
+  const where = ruleset
+    ? `The list is added to rule set ${esc(ruleset.name)}. A rule reads a file with <code>@pmFromFile</code> and the file name.`
+    : "The list is saved in this workspace. Add it to a rule set when one is open. A rule reads a file with <code>@pmFromFile</code> and the file name.";
+  return `<div class="studio-page">${pageHead("Reference data", "Add a phrase list", where)}
+    <div class="pf-v6-c-form studio-stack">
+      ${formGroup("Name", input(`id="data-name" placeholder="Blocked words"`))}
+      ${formGroup("File name", input(`id="data-file" placeholder="blocked-words.data"`))}
+      ${hint("This is the name a rule passes to @pmFromFile.")}
+      ${formGroup("Phrases", area(`id="data-phrases" class="studio-mono" spellcheck="false"`, ""))}
+      ${hint("One phrase per line. A trailing slash matches that path and everything under it.")}
+      <div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="save-data"`, "Add phrase list")}${button("pf-m-link", `data-nav="overview"`, "Cancel")}</div>
+    </div></div>`;
 }
 
 function dataHtml(state) {
   const doc = state.ws.docs.find((item) => item.kind === "RuleData" && (!state.view.docId || item.id === state.view.docId)) || state.ws.docs.find((item) => item.kind === "RuleData");
-  if (!doc) return `<div class="studio-page">${pageHead("", "No phrase lists")}</div>`;
+  if (!doc) return dataCreateHtml(state);
   const file = doc.files.find((item) => item.uid === state.view.fileUid) || doc.files[0];
   const buttons = doc.files.map((item) => navButton(item.uid === file?.uid, `data-action="open-file" data-id="${esc(doc.id)}" data-file="${esc(item.uid)}"`, esc(item.name), item.text.split("\n").length, false)).join("");
   const text = file ? (file.dirty ? file.generated : file.text) : "";
-  return `<div class="studio-page">${pageHead(`RuleData · ${esc(doc.name)}`, "Phrase lists", `Rules that use <code>@pmFromFile</code> read these names. A line is a phrase. A trailing slash matches that path and everything under it.`)}
+  return `<div class="studio-page">${pageHead(`RuleData · ${esc(doc.name)}`, "Phrase lists", `Rules that use <code>@pmFromFile</code> read these names. A line is a phrase. A trailing slash matches that path and everything under it.`, button("pf-m-secondary", `data-action="create-data"`, "Add phrase list"))}
+    ${dataMembership(state, doc)}
     <div class="studio-data"><nav class="pf-v6-c-nav" aria-label="Phrase lists"><ul class="pf-v6-c-nav__list" role="list">${buttons}</ul></nav>
-      <div class="studio-stack">${file ? `<h2 class="pf-v6-c-title pf-m-xl">${esc(file.name)}</h2>${area(`id="data-text" class="studio-mono" data-file="${esc(file.uid)}" data-doc="${esc(doc.id)}" spellcheck="false"`, esc(text))}` : ""}</div>
+      <div class="studio-stack">${file ? `<h2 class="pf-v6-c-title pf-m-xl">${esc(file.name)}</h2>${area(`id="data-text" class="studio-mono" data-file="${esc(file.uid)}" data-doc="${esc(doc.id)}" spellcheck="false"`, esc(text))}` : hint("This list has no files yet.")}
+        <h2 class="pf-v6-c-title pf-m-xl">Add a file</h2>
+        ${formGroup("File name", input(`id="data-new-file" placeholder="blocked-words.data"`))}
+        ${formGroup("Phrases", area(`id="data-new-phrases" class="studio-mono" spellcheck="false"`, ""))}
+        ${button("pf-m-secondary", `data-action="add-data-file" data-id="${esc(doc.id)}"`, "Add file")}
+      </div>
     </div></div>`;
 }

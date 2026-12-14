@@ -1,6 +1,8 @@
 // Browser client for the same-origin /api/k8s proxy. The proxy holds no
 // credentials; each call sends the connection the user entered.
 
+import { mergeResourceSpec } from "./cr.js";
+
 const PLURAL = { RuleSource: "rulesources", RuleData: "ruledata", RuleSet: "rulesets", Engine: "engines" };
 const GROUP = "waf.k8s.coraza.io";
 const VERSION = "v1alpha1";
@@ -145,7 +147,7 @@ async function writeOnce(connection, namespace, item) {
     apiVersion: `${GROUP}/${VERSION}`,
     kind: item.kind,
     metadata,
-    spec: item.spec,
+    spec: mergeResourceSpec(item.kind, live?.spec, item.spec),
   };
   const saved = await kubeRequest(connection, {
     method: missing ? "POST" : "PUT",

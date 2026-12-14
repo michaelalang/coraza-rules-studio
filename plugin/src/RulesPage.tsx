@@ -163,6 +163,21 @@ async function readLive(namespace: string, kind: string, name: string) {
   }
 }
 
+// Keep in step with mergeResourceSpec in js/cr.js. A RuleSet save that omits
+// data clears it. A RuleData save replaces the file map.
+function mergeResourceSpec(kind: string, liveSpec: Record<string, unknown> | undefined, nextSpec: Record<string, unknown> | undefined) {
+  const spec: Record<string, unknown> = { ...(liveSpec || {}), ...(nextSpec || {}) };
+  if (kind === "RuleSet") {
+    if (Array.isArray(nextSpec?.sources)) spec.sources = nextSpec.sources;
+    if (nextSpec && Object.prototype.hasOwnProperty.call(nextSpec, "data")) spec.data = nextSpec.data;
+    else delete spec.data;
+  }
+  if (kind === "RuleData" && nextSpec?.files && typeof nextSpec.files === "object") {
+    spec.files = { ...(nextSpec.files as Record<string, unknown>) };
+  }
+  return spec;
+}
+
 async function saveResource(namespace: string, item: SaveChange, cached?: K8sItem) {
   let missing = false;
   let fallback = cached;
@@ -185,7 +200,7 @@ async function saveResource(namespace: string, item: SaveChange, cached?: K8sIte
       apiVersion: `${GROUP}/${VERSION}`,
       kind: item.kind,
       metadata,
-      spec: { ...(live?.spec || {}), ...(item.spec || {}) },
+      spec: mergeResourceSpec(item.kind, live?.spec as Record<string, unknown> | undefined, item.spec as Record<string, unknown> | undefined),
     };
     try {
       const saved = plainItem(missing || !live

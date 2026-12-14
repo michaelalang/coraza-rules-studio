@@ -69,6 +69,15 @@ An empty source is removed from the workspace and from every RuleSet. Unsaved ed
 ### Search context
 ![Search for context in all rules](pictures/search.png)
 
+### Add or update a phrase list
+![Add a phrase list and edit its file](pictures/create-update-phraselists.png)
+
+### Phrase lists on the rule set
+![Phrase lists loaded on the rule set](pictures/phraselists-to-rulesets.png)
+
+### Switch bundled rules between scoring and blocking
+![Block on match for a bundled source such as Command injection](pictures/switch-related-rules-to-score-or-block.png)
+
 
 ## Tests
 

@@ -1,5 +1,6 @@
 import { clusterNames, engineActionText, engineBindings, yamlFromClusterItems } from "./cluster.js";
-import { blankSource, classifyClusterEdits, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, placeInRuleSet, removeSource, serializeWorkspace, slugify, sourceRulesBlank, uniqueSourceName, workspaceDirty } from "./cr.js";
+import { setBundleMode } from "./bundle.js";
+import { addDataFile, attachData, blankRuleData, blankSource, classifyClusterEdits, detachData, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, phraseBody, phraseFileName, placeInRuleSet, removeSource, serializeWorkspace, slugify, sourceRulesBlank, uniqueSourceName, workspaceDirty } from "./cr.js";
 import { canWrite, checkApi, listNamespaces, loadNamespaceItems, proxyAvailable, saveChanges } from "./k8s.js";
 import { connectionFromKubeconfig, connectionFromToken, kubeconfigContexts, namespaceFromToken } from "./kube.js";
 import { cloneAppliedRules, setEngineLearning } from "./learning.js";
@@ -97,6 +98,118 @@ function placeInActiveRuleSet(name) {
     return null;
   }
   return placeInRuleSet(state.ws, name, { ruleset: ruleset?.name || "" });
+}
+
+function rulesetForData() {
+  const ruleset = selectedRuleSet();
+  if (ruleset) return ruleset;
+  if (currentEngine()) return null;
+  return ensureRuleSet(state.ws);
+}
+
+function savedLocally(message) {
+  toast(clusterFileActive() ? `${message} Apply to save it on the cluster.` : `${message} Export to keep it.`);
+}
+
+function leaveTo(view) {
+  if (state.editor && editorDirty() && !confirm("Discard unsaved edits to this rule?")) return false;
+  if (!leaveIncident()) return false;
+  if (!leaveBuilder()) return false;
+  state.editor = null;
+  state.query = "";
+  const search = document.getElementById("search");
+  if (search) search.value = "";
+  state.view = view;
+  return true;
+}
+
+function savePhraseList() {
+  const title = document.getElementById("data-name")?.value.trim() || "";
+  const fileName = phraseFileName(document.getElementById("data-file")?.value);
+  const body = phraseBody(document.getElementById("data-phrases")?.value);
+  if (!title) {
+    toast("Name the phrase list.");
+    return;
+  }
+  if (!fileName) {
+    toast("Name the file, for example blocked-words.data.");
+    return;
+  }
+  if (!body) {
+    toast("Add at least one phrase. One phrase per line.");
+    return;
+  }
+  const name = uniqueSourceName(state.ws, title);
+  const doc = blankRuleData(state.ws, name);
+  const ruleset = rulesetForData();
+  if (ruleset?.namespace) doc.namespace = ruleset.namespace;
+  const file = addDataFile(state.ws, doc, fileName, body);
+  const attached = ruleset ? attachData(ruleset, name) : false;
+  state.view = { name: "data", docId: doc.id, fileUid: file.uid };
+  persist();
+  const where = attached ? ` and added it to ${ruleset.name}` : "";
+  const held = !ruleset && currentEngine() ? ` ${currentEngine().name} has no rule set in this namespace, so it is not loaded yet.` : "";
+  savedLocally(`Saved phrase list ${name}${where}.${held}`);
+  render();
+}
+
+function addPhraseFile(docId) {
+  const doc = findDoc(state.ws, docId);
+  if (!doc || doc.kind !== "RuleData") return;
+  const fileName = phraseFileName(document.getElementById("data-new-file")?.value);
+  const body = phraseBody(document.getElementById("data-new-phrases")?.value);
+  if (!fileName) {
+    toast("Name the file, for example blocked-words.data.");
+    return;
+  }
+  if (doc.files.some((file) => file.name === fileName)) {
+    toast(`${fileName} is already in this phrase list.`);
+    return;
+  }
+  if (!body) {
+    toast("Add at least one phrase. One phrase per line.");
+    return;
+  }
+  const file = addDataFile(state.ws, doc, fileName, body);
+  state.view = { name: "data", docId: doc.id, fileUid: file.uid };
+  persist();
+  savedLocally(`Added ${fileName} to ${doc.name}.`);
+  render();
+}
+
+function togglePhraseList(name) {
+  const ruleset = rulesetForData();
+  if (!ruleset) {
+    const engine = currentEngine();
+    toast(engine ? `${engine.name} has no rule set in this namespace.` : "Open a rule set before adding phrase lists.");
+    return;
+  }
+  const listed = (ruleset.data || []).some((item) => item.name === name);
+  if (listed) detachData(ruleset, name);
+  else attachData(ruleset, name);
+  persist();
+  savedLocally(listed ? `Removed ${name} from ${ruleset.name}.` : `Added ${name} to ${ruleset.name}.`);
+  render();
+}
+
+function switchBundle(docId, mode) {
+  const doc = findDoc(state.ws, docId);
+  if (!doc || doc.kind !== "RuleSource") return;
+  const title = sourceMeta(doc.name).title;
+  if (state.editor?.docId === doc.id && editorDirty() && !confirm("Discard unsaved edits to this rule?")) return;
+  const ask = mode === "block"
+    ? `Block every scoring rule in ${title}?\n\nA match denies the request with status 403. Setup and scaffolding rules stay as they are. You can switch these rules back to scoring.`
+    : `Score every blocking rule in ${title}?\n\nA match adds to the anomaly score again. The request is blocked when that score is high enough.`;
+  if (!confirm(ask)) return;
+  const changed = setBundleMode(doc, mode);
+  if (!changed) {
+    toast(mode === "block" ? "These rules are already blocking." : "These rules are already scoring.");
+    return;
+  }
+  if (state.editor?.docId === doc.id) state.editor = null;
+  persist();
+  savedLocally(mode === "block" ? `Blocked ${changed} scoring rules in ${title}.` : `Switched ${changed} rules in ${title} back to scoring.`);
+  render();
 }
 
 const STORE = "rule-studio-v1";
@@ -1969,6 +2082,27 @@ function onClick(event) {
   if (action === "open-file") {
     state.view = { name: "data", docId: el.dataset.id, fileUid: el.dataset.file };
     render();
+    return;
+  }
+  if (action === "create-data") {
+    if (!leaveTo({ name: "data-create" })) return;
+    render();
+    return;
+  }
+  if (action === "save-data") {
+    savePhraseList();
+    return;
+  }
+  if (action === "add-data-file") {
+    addPhraseFile(el.dataset.id);
+    return;
+  }
+  if (action === "toggle-data") {
+    togglePhraseList(el.dataset.name);
+    return;
+  }
+  if (action === "bundle-mode") {
+    switchBundle(el.dataset.id, el.dataset.mode);
   }
 }
 

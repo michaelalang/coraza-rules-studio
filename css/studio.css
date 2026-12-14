@@ -502,7 +502,9 @@ button.pf-v6-c-nav__link {
 }
 
 #seclang-input,
-#data-text {
+#data-text,
+#data-phrases,
+#data-new-phrases {
   min-height: 18rem;
 }
 

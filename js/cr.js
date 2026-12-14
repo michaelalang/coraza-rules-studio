@@ -454,6 +454,37 @@ export function specForDoc(doc) {
   return null;
 }
 
+// A full object replace keeps fields the studio does not edit, such as
+// emptyRulesPolicy. Omitting RuleSet data clears it. RuleData files replace
+// the map, so a removed file does not stay behind from the live object.
+export function mergeResourceSpec(kind, liveSpec, nextSpec) {
+  const spec = { ...(liveSpec || {}), ...(nextSpec || {}) };
+  if (kind === "RuleSet") {
+    if (Array.isArray(nextSpec?.sources)) spec.sources = nextSpec.sources.map((item) => ({ ...item }));
+    if (nextSpec && Object.prototype.hasOwnProperty.call(nextSpec, "data")) {
+      spec.data = nextSpec.data.map((item) => ({ ...item }));
+    } else {
+      delete spec.data;
+    }
+  }
+  if (kind === "RuleData" && nextSpec?.files && typeof nextSpec.files === "object") {
+    spec.files = { ...nextSpec.files };
+  }
+  return spec;
+}
+
+export function phraseFileName(value) {
+  const name = String(value || "").trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/.test(name)) return "";
+  return name;
+}
+
+export function phraseBody(value) {
+  const text = String(value || "").replace(/\r\n/g, "\n").replace(/^\uFEFF/, "");
+  if (!text.trim()) return "";
+  return text.endsWith("\n") ? text : `${text}\n`;
+}
+
 // RuleSource.spec.rules has minLength 1. An empty string is rejected and the object stays.
 export function sourceRulesBlank(doc) {
   return doc?.kind === "RuleSource" && !rulesTextFromPieces(doc.pieces || []).trim();
@@ -686,6 +717,54 @@ export function uniqueSourceName(ws, base) {
   let n = 2;
   while (taken.has(`${root}-${n}`) && n < 100) n += 1;
   return `${root}-${n}`.slice(0, 63);
+}
+
+export function blankRuleData(ws, name) {
+  const doc = {
+    id: nextUid(ws, "d"),
+    originalText: "",
+    dirty: true,
+    apiVersion: "waf.k8s.coraza.io/v1alpha1",
+    kind: "RuleData",
+    name,
+    namespace: "",
+    annotations: {},
+    pieces: [],
+    files: [],
+    sources: [],
+    data: [],
+  };
+  const rulesetAt = ws.docs.findIndex((item) => item.kind === "RuleSet");
+  if (rulesetAt >= 0) ws.docs.splice(rulesetAt, 0, doc);
+  else ws.docs.push(doc);
+  return doc;
+}
+
+export function addDataFile(ws, doc, name, text) {
+  const body = phraseBody(text);
+  const file = { uid: nextUid(ws, "f"), name, text: body, dirty: true, generated: body };
+  doc.files.push(file);
+  doc.dirty = true;
+  return file;
+}
+
+export function attachData(ruleset, name) {
+  if (!ruleset || ruleset.kind !== "RuleSet" || !name) return false;
+  const data = ruleset.data || [];
+  if (data.some((item) => item.name === name)) return false;
+  ruleset.data = [...data, { name }];
+  ruleset.dirty = true;
+  return true;
+}
+
+export function detachData(ruleset, name) {
+  if (!ruleset || ruleset.kind !== "RuleSet" || !name) return false;
+  const data = ruleset.data || [];
+  const next = data.filter((item) => item.name !== name);
+  if (next.length === data.length) return false;
+  ruleset.data = next;
+  ruleset.dirty = true;
+  return true;
 }
 
 function detachPiece(doc, piece) {
