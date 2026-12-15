@@ -361,6 +361,44 @@
   gap: 0.5rem;
 }
 
+.studio-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+
+.studio-paranoia input[type="range"] {
+  width: 100%;
+  margin: 0.35rem 0;
+  accent-color: var(--pf-t--global--color--brand--default, #0066cc);
+}
+
+.studio-paranoia__ticks {
+  display: flex;
+  justify-content: space-between;
+}
+
+.studio-paranoia__tick {
+  min-width: 2rem;
+  padding: 0.15rem 0.4rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.studio-paranoia__tick.is-selected {
+  font-weight: 700;
+}
+
+@media (max-width: 50rem) {
+  .studio-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
 .studio-mode .studio-engine {
   display: flex;
   flex-direction: column;
@@ -765,6 +803,7 @@ label.pf-v6-c-label {
 
 .studio-fold__body {
   padding: 0 var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--md);
+  padding-inline-start: 1.5rem;
 }
 
 .studio-fold__title {
@@ -788,7 +827,7 @@ label.pf-v6-c-label {
 }
 
 .studio-fold--nav .studio-fold__body {
-  padding-inline: 0;
+  padding: 0 0.25rem 0.15rem 1.25rem;
 }
 
 .studio-cluster {

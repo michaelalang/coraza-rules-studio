@@ -3,7 +3,8 @@ import { setBundleMode } from "./bundle.js";
 import { addDataFile, attachData, blankRuleData, blankSource, classifyClusterEdits, detachData, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, phraseBody, phraseFileName, placeInRuleSet, removeSource, serializeWorkspace, slugify, sourceRulesBlank, uniqueSourceName, workspaceDirty } from "./cr.js";
 import { canWrite, checkApi, listNamespaces, loadNamespaceItems, proxyAvailable, saveChanges } from "./k8s.js";
 import { connectionFromKubeconfig, connectionFromToken, kubeconfigContexts, namespaceFromToken } from "./kube.js";
-import { cloneAppliedRules, setEngineLearning } from "./learning.js";
+import { cloneAppliedRules, setEngineLearning, setEngineMode } from "./learning.js";
+import { paranoiaCopy, setParanoiaLevel } from "./paranoia.js";
 import { blankRow, builderFromLinks, builderPhasePlan, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, phasePlan, resolvePhase, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { requestFromCurl } from "./curl.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
@@ -109,6 +110,44 @@ function rulesetForData() {
 
 function savedLocally(message) {
   toast(clusterFileActive() ? `${message} Apply to save it on the cluster.` : `${message} Export to keep it.`);
+}
+
+function applyWafMode(mode) {
+  const ruleset = selectedRuleSet();
+  if (!ruleset) {
+    const engine = currentEngine();
+    toast(engine ? `${engine.name} has no rule set in this namespace.` : "Open a rule set before changing the WAF mode.");
+    return;
+  }
+  const result = setEngineMode(state.ws, ruleset, mode);
+  if (!result.updated.length && !result.deleted.length) {
+    if (!(ruleset.sources || []).length) toast("This rule set has no rule source to store the WAF mode.");
+    return;
+  }
+  if (state.editor && result.updated.some((doc) => doc.id === state.editor.docId)) state.editor = null;
+  persist();
+  const label = mode === "On" ? "Enforce" : mode === "DetectionOnly" ? "Watch" : "Off";
+  savedLocally(`WAF mode is ${label}.`);
+  render();
+}
+
+function applyParanoia(level) {
+  const ruleset = selectedRuleSet();
+  if (!ruleset) {
+    const engine = currentEngine();
+    toast(engine ? `${engine.name} has no rule set in this namespace.` : "Open a rule set before changing the paranoia level.");
+    return;
+  }
+  if (!(ruleset.sources || []).length) {
+    toast("This rule set has no rule source to store the paranoia level.");
+    return;
+  }
+  const docs = setParanoiaLevel(state.ws, ruleset, level);
+  if (!docs.length) return;
+  if (state.editor && docs.some((doc) => doc.id === state.editor.docId)) state.editor = null;
+  persist();
+  savedLocally(`Paranoia level is ${level}. Rules through that level can block.`);
+  render();
 }
 
 function leaveTo(view) {
@@ -2008,6 +2047,14 @@ function onClick(event) {
     render();
     return;
   }
+  if (action === "waf-mode") {
+    applyWafMode(el.dataset.value);
+    return;
+  }
+  if (action === "paranoia-set") {
+    applyParanoia(el.dataset.level);
+    return;
+  }
   if (action === "learn" || action === "set-sharp") {
     const ruleset = selectedRuleSet();
     if (!ruleset) return;
@@ -2169,6 +2216,14 @@ function applyCurlRule() {
 
 function onInput(event) {
   const el = event.target;
+  if (el.dataset.paranoia === "level") {
+    const node = el.closest(".pf-v6-c-card")?.querySelector("[data-paranoia-value]");
+    if (node) node.textContent = el.value;
+    el.setAttribute("aria-valuenow", el.value);
+    const note = el.closest(".pf-v6-c-card__body")?.querySelector(".pf-v6-c-helper-text");
+    if (note) note.textContent = paranoiaCopy(el.value);
+    return;
+  }
   if (el.id === "curl-input") {
     state.curlText = el.value;
     state.curlError = "";
@@ -2287,6 +2342,10 @@ function followPiece(piece, doc) {
 
 function onChange(event) {
   const el = event.target;
+  if (el.dataset.paranoia === "level") {
+    applyParanoia(el.value);
+    return;
+  }
   if (el.dataset.action === "select-engine") {
     adoptEngine(el.value || "");
     const engine = currentEngine();

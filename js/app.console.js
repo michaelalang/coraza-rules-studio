@@ -1,4 +1,6 @@
 import { setBundleMode } from "./bundle.js";
+import { setEngineMode } from "./learning.js";
+import { paranoiaCopy, setParanoiaLevel } from "./paranoia.js";
 import { addDataFile, attachData, blankRuleData, blankSource, classifyClusterEdits, detachData, emitDoc, ensureRuleSet, extractPiece, findDoc, findPiece, injectYaml, insertPiece, mergeFileYaml, movePiece, nextUid, parseWorkspace, phraseBody, phraseFileName, placeInRuleSet, removeSource, serializeWorkspace, slugify, sourceRulesBlank, uniqueSourceName, workspaceDirty } from "./cr.js";
 import { blankRow, builderFromLinks, builderPhasePlan, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, phasePlan, resolvePhase, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { requestFromCurl } from "./curl.js";
@@ -1930,6 +1932,14 @@ function onClick(event) {
     render();
     return;
   }
+  if (action === "waf-mode") {
+    applyWafMode(el.dataset.value);
+    return;
+  }
+  if (action === "paranoia-set") {
+    applyParanoia(el.dataset.level);
+    return;
+  }
   if (action === "create-data") {
     if (!leaveTo({ name: "data-create" })) return;
     render();
@@ -2015,6 +2025,14 @@ function applyCurlRule() {
 
 function onInput(event) {
   const el = event.target;
+  if (el.dataset.paranoia === "level") {
+    const node = el.closest(".pf-v6-c-card")?.querySelector("[data-paranoia-value]");
+    if (node) node.textContent = el.value;
+    el.setAttribute("aria-valuenow", el.value);
+    const note = el.closest(".pf-v6-c-card__body")?.querySelector(".pf-v6-c-helper-text");
+    if (note) note.textContent = paranoiaCopy(el.value);
+    return;
+  }
   if (el.id === "curl-input") {
     state.curlText = el.value;
     state.curlError = "";
@@ -2133,6 +2151,10 @@ function followPiece(piece, doc) {
 
 function onChange(event) {
   const el = event.target;
+  if (el.dataset.paranoia === "level") {
+    applyParanoia(el.value);
+    return;
+  }
   if (el.dataset.action === "select-engine") {
     const name = el.value || "";
     if (!clusterEngines.some((item) => item.name === name)) return;
@@ -2417,6 +2439,45 @@ function publishDocs(docs, message) {
   const list = (docs || []).filter(Boolean);
   persist();
   if (!publishClusterEdits(list, [], message)) toast(`${message} Export to keep it.`);
+}
+
+function applyWafMode(mode) {
+  const ruleset = selectedRuleSet();
+  if (!ruleset) {
+    const engine = selectedEngine();
+    toast(engine ? `${engine.name} has no rule set in this namespace.` : "Open a rule set before changing the WAF mode.");
+    return;
+  }
+  const result = setEngineMode(state.ws, ruleset, mode);
+  if (!result.updated.length && !result.deleted.length) {
+    if (!(ruleset.sources || []).length) toast("This rule set has no rule source to store the WAF mode.");
+    return;
+  }
+  if (state.editor && result.updated.some((doc) => doc.id === state.editor.docId)) state.editor = null;
+  const label = mode === "On" ? "Enforce" : mode === "DetectionOnly" ? "Watch" : "Off";
+  persist();
+  if (!publishClusterEdits(result.updated, result.deleted, `WAF mode is ${label}.`)) {
+    toast(`WAF mode is ${label}. Export to keep it.`);
+  }
+  render();
+}
+
+function applyParanoia(level) {
+  const ruleset = selectedRuleSet();
+  if (!ruleset) {
+    const engine = selectedEngine();
+    toast(engine ? `${engine.name} has no rule set in this namespace.` : "Open a rule set before changing the paranoia level.");
+    return;
+  }
+  if (!(ruleset.sources || []).length) {
+    toast("This rule set has no rule source to store the paranoia level.");
+    return;
+  }
+  const docs = setParanoiaLevel(state.ws, ruleset, level);
+  if (!docs.length) return;
+  if (state.editor && docs.some((doc) => doc.id === state.editor.docId)) state.editor = null;
+  publishDocs(docs, `Paranoia level is ${level}. Rules through that level can block.`);
+  render();
 }
 
 function savePhraseList() {

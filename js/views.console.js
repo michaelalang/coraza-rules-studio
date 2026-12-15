@@ -5,6 +5,8 @@ import { engineActionText } from "./cluster.js";
 import { fileSourceOrder, findDoc, findPiece, mergeFileYaml, parseWorkspace } from "./cr.js";
 import { engineEnforcement } from "./learning.js";
 import { FIELD_KINDS, VALUE_COMPARES, fieldJoiner, incidentPreview, incidentSentence, patchStyle } from "./incident.js";
+import { wafControlsHtml } from "./overview.js";
+import { paranoiaLevel } from "./paranoia.js";
 import { serializeLinks, splitVarTokens } from "./seclang.js";
 import {
   countLabel,
@@ -460,12 +462,23 @@ function stat(value, label) {
   return `<div class="pf-v6-l-grid__item"><div class="pf-v6-c-card"><div class="pf-v6-c-card__body"><p class="pf-v6-c-title pf-m-2xl">${esc(value)}</p><p>${esc(label)}</p></div></div></div>`;
 }
 
+function overviewControls(state, ruleset) {
+  if (!ruleset) return "";
+  const info = engineEnforcement(state.ws, ruleset);
+  return wafControlsHtml({
+    mode: info.mode,
+    level: paranoiaLevel(state.ws, ruleset),
+    learning: info.learning,
+    icon: engineModeIcon,
+  });
+}
+
 function overviewHtml(state) {
   const insights = workspaceInsights(state.ws.docs);
   const threshold = insights.settings.inbound_anomaly_score_threshold;
   const critical = insights.settings.critical_anomaly_score;
-  const level = insights.settings.blocking_paranoia_level;
   const ruleset = ruleSetDoc(state);
+  const level = ruleset ? String(paranoiaLevel(state.ws, ruleset)) : insights.settings.blocking_paranoia_level;
   const engine = state.clusterEngine;
   let lede;
   let steps = "";
@@ -476,7 +489,7 @@ function overviewHtml(state) {
     lede = `Detection rules add points for SQL injection, scripting, command injection, and the other families below. ${enough}`;
     steps = `<ol class="pf-v6-c-list">
       <li><strong>Read</strong> The engine starts, applies defaults${insights.parsesJson ? ", and parses JSON bodies" : ""} so later rules can see parameters.</li>
-      <li><strong>Score</strong> A matching rule adds ${critical ? esc(critical) : "its"} points. Paranoia level ${esc(level || "1")} is the default; higher levels stay off until you raise them.</li>
+      <li><strong>Score</strong> A matching rule adds ${critical ? esc(critical) : "its"} points. Paranoia level ${esc(level || "1")} is selected above. Rules through that level can block, and higher rules stay off.</li>
       <li><strong>Decide</strong> The blocking rule stops the request at ${esc(threshold)} points. ${insights.settings.early_blocking === "1" ? "Early blocking is on, so that can happen before later rules run." : "Until then the request continues."}</li>
     </ol>`;
   } else {
@@ -534,6 +547,7 @@ function overviewHtml(state) {
   const callout = (title, body, action) => `<article class="pf-v6-c-card"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">${title}</h2></div><div class="pf-v6-c-card__body studio-stack"><p>${body}</p>${action}</div></article>`;
   return `<div class="studio-page">
     ${pageHead(engine ? `${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || engine.name)} · ${esc(engine.ruleset || "no rule set")}` : esc(ruleset ? ruleset.name : "Workspace"), "What these rules do", engine && !ruleset ? `Engine ${esc(engine.name)} points at rule set ${esc(engine.ruleset || "unknown")}, which is not in this namespace. ${lede}` : lede)}
+    ${overviewControls(state, ruleset)}
     <div class="pf-v6-l-grid pf-m-gutter pf-m-all-6-col-on-sm pf-m-all-3-col-on-lg">${stat(insights.signals, "protection rules")}${stat(insights.sources, "rule sources")}${stat(insights.exceptions, "exceptions")}${stat(insights.files, "phrase lists")}</div>
     ${steps}
     <div class="pf-v6-l-gallery pf-m-gutter">${callout("Block a header, cookie, or parameter", "Pick the place, type the name, and type the value. Studio writes the rule. A path, a method, or the client address works the same way.", button("pf-m-primary", `data-action="create"`, "Create a rule"))}${callout("Respond to an attack the rule set does not know yet", "Name the header and the value, such as Accept-Encoding equals br. Studio writes a virtual patch, keeps it in its own source, and places it below the engine configuration.", button("pf-m-primary", `data-action="incident"`, "Write a virtual patch"))}</div>

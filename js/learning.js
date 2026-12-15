@@ -90,6 +90,24 @@ function ensureSharpDirective(ws, ruleset, value) {
   return host;
 }
 
+export function setEngineMode(ws, ruleset, mode) {
+  const allowed = new Set(["On", "DetectionOnly", "Off"]);
+  if (!ws || !ruleset || !allowed.has(mode)) return { updated: [], deleted: [] };
+  const updated = [];
+  const deleted = [];
+  const info = engineEnforcement(ws, ruleset);
+  if (info.learning && mode !== "DetectionOnly") {
+    const turned = setEngineLearning(ws, ruleset, false);
+    updated.push(...(turned.updated || []));
+    deleted.push(...(turned.deleted || []));
+  }
+  if (engineEnforcement(ws, ruleset).mode === mode) return { updated, deleted };
+  const host = ensureSharpDirective(ws, ruleset, mode);
+  if (host && !updated.includes(host)) updated.push(host);
+  if (ruleset.dirty && !updated.includes(ruleset)) updated.push(ruleset);
+  return { updated, deleted };
+}
+
 export function setEngineLearning(ws, ruleset, enabled) {
   const updated = [];
   const deleted = [];
