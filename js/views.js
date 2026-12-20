@@ -1194,8 +1194,9 @@ function mergePanel(state) {
 function orderHtml(state) {
   const panel = mergePanel(state);
   const ruleset = rulesetFor(state);
+  const wasm = button("pf-m-secondary", `data-action="export-wasm" title="Download an Istio WasmPlugin in this order. Core Rule Set files are referenced from the Wasm image so Kubernetes can store the object."`, "Export WasmPlugin");
   if (!ruleset) {
-    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources"))}${panel}</div>`;
+    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", `${wasm}${button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources")}`)}${panel}</div>`;
   }
   const byName = new Map(state.ws.docs.filter((doc) => doc.kind === "RuleSource").map((doc) => [doc.name, doc]));
   const listed = new Set(ruleset.sources.map((item) => item.name));
@@ -1212,7 +1213,7 @@ function orderHtml(state) {
     const label = count > 1 ? `Add ${sourceMeta(doc.name).title} (${count} rules)` : `Add ${sourceMeta(doc.name).title}`;
     return button("pf-m-secondary", `data-action="add-source" data-name="${esc(doc.name)}"`, esc(label));
   }).join("");
-  return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A rule you add is placed below the engine configuration so it runs after setup.")}
+  return `<div class="studio-page">${pageHead(esc(ruleset.name), "Rules run from top to bottom", "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A rule you add is placed below the engine configuration so it runs after setup.", wasm)}
     ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>
     ${extras ? `<section class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">Not in the rule set</h2>${hint("These sources are in the file but the operator will not compile them until they are listed.")}<div class="pf-v6-l-flex pf-m-space-items-sm">${extras}</div></section>` : ""}

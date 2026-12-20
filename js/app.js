@@ -5,6 +5,7 @@ import { canWrite, checkApi, listNamespaces, loadNamespaceItems, proxyAvailable,
 import { connectionFromKubeconfig, connectionFromToken, kubeconfigContexts, namespaceFromToken } from "./kube.js";
 import { cloneAppliedRules, setEngineLearning, setEngineMode } from "./learning.js";
 import { paranoiaCopy, setParanoiaLevel } from "./paranoia.js";
+import { wasmPluginYaml } from "./wasm.js";
 import { blankRow, builderFromLinks, builderPhasePlan, builderPreview, builderSentence, fieldNames, linksFromBuilder, nameSlots, phasePlan, resolvePhase, rowComplete, BUILDER_EXAMPLES } from "./builder.js";
 import { requestFromCurl } from "./curl.js";
 import { buildVirtualPatch, fieldJoiner, fieldsOf, fieldsProblem, incidentPreview, incidentSentence, patchStyle, recipeLinks } from "./incident.js";
@@ -1062,6 +1063,19 @@ function ruleText(piece) {
   return serializeLinks(piece.links).trim();
 }
 
+function exportWasm() {
+  if (!state.ws) return;
+  captureData();
+  if (!commitEditing()) return;
+  const yaml = wasmPluginYaml(state.ws, { ruleset: selectedRuleSet(), engine: currentEngine() });
+  if (!yaml) {
+    toast("This rule set has no rules to put in a WasmPlugin.");
+    return;
+  }
+  const name = yaml.match(/^  name: (\S+)/m)?.[1] || "wasmplugin";
+  download(`${name}.yaml`, yaml);
+}
+
 function downloadNamedRule(name, rules, apiVersion) {
   const safe = slugify(name);
   const ruleset = state.ws?.docs.find((doc) => doc.kind === "RuleSet") || null;
@@ -1535,6 +1549,10 @@ function onClick(event) {
     captureData();
     if (!commitEditing()) return;
     download(state.fileName || "rules.yaml", serializeWorkspace(state.ws));
+    return;
+  }
+  if (action === "export-wasm") {
+    exportWasm();
     return;
   }
   if (action === "export-doc") {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { operatorChoices, phaseChoices } from "../js/catalog.js";
 import { connectionFromKubeconfig, connectionFromToken, kubeconfigContexts, namespaceFromToken } from "../js/kube.js";
@@ -76,6 +77,14 @@ test("endpoint credentials accept a host and a bearer prefix", () => {
   assert.equal(connection.namespace, "shop");
   const header = Buffer.from(JSON.stringify({ "kubernetes.io/serviceaccount/namespace": "shop" })).toString("base64url");
   assert.equal(namespaceFromToken(`aaa.${header}.sig`), "shop");
+});
+
+test("the kubeconfig chooser is not limited to files with an extension", () => {
+  const html = readFileSync("index.html", "utf8");
+  const input = html.match(/<input id="cluster-kube-file"[^>]*>/)?.[0] || "";
+  assert.match(input, /type="file"/);
+  assert.equal(input.includes("accept="), false);
+  assert.match(html, /\.kube\/config/);
 });
 
 test("phase and operator choices keep values the built-in lists do not name", () => {

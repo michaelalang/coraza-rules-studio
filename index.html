@@ -47,6 +47,7 @@
               <button class="pf-v6-c-button pf-m-secondary" type="button" id="cluster-open" data-action="cluster">Cluster</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="import">Import</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" id="export-btn" data-action="export">Export</button>
+              <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="export-wasm" title="Download an Istio WasmPlugin in rule set order. Core Rule Set files are referenced from the Wasm image so Kubernetes can store the object.">Export WasmPlugin</button>
               <button class="pf-v6-c-button pf-m-secondary" type="button" data-action="create">New rule</button>
               <button class="pf-v6-c-button pf-m-primary" type="button" data-action="incident">Virtual patch</button>
               <button class="studio-theme" type="button" id="theme-toggle" data-action="theme" aria-pressed="false" aria-label="Switch to dark mode">
@@ -103,7 +104,8 @@
             <textarea id="cluster-kubeconfig" rows="8" spellcheck="false" placeholder="Paste a kubeconfig. Exec plugins and token files are not used."></textarea>
           </label>
           <label class="studio-field">Or choose a file
-            <input id="cluster-kube-file" type="file" accept=".yaml,.yml,.conf,text/yaml,text/plain" />
+            <input id="cluster-kube-file" type="file" />
+            <span class="pf-v6-c-helper-text">The usual file is <code>.kube/config</code>. It has no extension, so the chooser lists every file.</span>
           </label>
           <label class="studio-field" id="cluster-context-label" hidden>Context
             <span class="pf-v6-c-form-control"><select id="cluster-context"></select></span>

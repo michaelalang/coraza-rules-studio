@@ -1214,11 +1214,12 @@ function orderHtml(state) {
   const apply = applyControl(state);
   const ruleset = ruleSetDoc(state);
   const engine = state.clusterEngine;
+  const wasm = button("pf-m-secondary", `data-action="export-wasm" title="Download an Istio WasmPlugin in this order. Core Rule Set files are referenced from the Wasm image so Kubernetes can store the object."`, "Export WasmPlugin");
   if (engine && !ruleset) {
-    return `<div class="studio-page">${pageHead(`${esc(engine.name)}`, "Rule set is missing", `Engine ${esc(engine.name)} protects ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "an unnamed target")} with rule set ${esc(engine.ruleset || "unknown")}. That rule set is not in this namespace.`)}${panel}</div>`;
+    return `<div class="studio-page">${pageHead(`${esc(engine.name)}`, "Rule set is missing", `Engine ${esc(engine.name)} protects ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "an unnamed target")} with rule set ${esc(engine.ruleset || "unknown")}. That rule set is not in this namespace.`, wasm)}${panel}</div>`;
   }
   if (!ruleset) {
-    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", `${button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources")}${apply}`)}${panel}</div>`;
+    return `<div class="studio-page">${pageHead("", "Rule set order", "A RuleSet tells the operator which sources to compile, from top to bottom.", `${wasm}${button("pf-m-primary", `data-action="create-ruleset"`, "Create a rule set from these sources")}${apply}`)}${panel}</div>`;
   }
   const byName = new Map(state.ws.docs.filter((doc) => doc.kind === "RuleSource").map((doc) => [doc.name, doc]));
   const listed = new Set(ruleset.sources.map((item) => item.name));
@@ -1239,8 +1240,8 @@ function orderHtml(state) {
     ? `Engine ${esc(engine.name)} runs rule set ${esc(ruleset.name)} on ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "its target")}. Sources run from top to bottom. Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points.`
     : "Engine setup belongs first. Detection rules follow. The blocking decision belongs after the rules that add points. A rule you add is placed below the engine configuration so it runs after setup.";
   const head = engine
-    ? pageHead(`${esc(engine.name)} · ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "target")}`, `${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, lede, apply)
-    : pageHead(`${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, "Rules run from top to bottom", lede, apply);
+    ? pageHead(`${esc(engine.name)} · ${esc(engine.targetType || "Gateway")} ${esc(engine.targetName || "target")}`, `${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, lede, `${wasm}${apply}`)
+    : pageHead(`${esc(ruleset.name)}${statusIconFor(state, ruleset)}`, "Rules run from top to bottom", lede, `${wasm}${apply}`);
   return `<div class="studio-page">${head}
     ${panel}
     <div class="pf-v6-c-data-list" role="list">${rows}</div>

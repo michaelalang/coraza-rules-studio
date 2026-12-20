@@ -9,8 +9,21 @@
 
 ### Changed
 
+- The Kubernetes config file chooser lists every file, including `~/.kube/config`, which has no extension.
 - Nested groups under Applied, Not assigned, and the other arrow sections are indented. The arrows stay.
 - Standalone and the OpenShift console share the overview paranoia slider and WAF mode buttons.
+
+## v0.0.9
+
+### Added
+
+- Export WasmPlugin downloads an Istio WasmPlugin for the current rule set. The directives stay in rule set order and are written as `directives_map`, which the Wasm image reads.
+
+### Changed
+
+- Core Rule Set files are `Include`s from the Wasm image, so the object stays under Kubernetes' 256KB annotation limit. Engine configuration, the paranoia level, edited rules, and rules you added are written in place. A source that is not on the rule set is left out.
+- Phase 1 and phase 2 `SecDefaultAction` lines from the engine setup are omitted. `@crs-setup-conf` already defines those actions, and a second definition makes Coraza refuse the plugin. Later phases from the engine setup are kept.
+- An edited rule that reads a Core Rule Set data file, such as `unix-shell.data`, uses `@owasp_crs/unix-shell.data`. That is the path of the file in the Wasm image.
 
 ## 2026-12-14
 
