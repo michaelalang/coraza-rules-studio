@@ -8,6 +8,7 @@ import { FIELD_KINDS, VALUE_COMPARES, fieldJoiner, incidentPreview, incidentSent
 import { wafControlsHtml } from "./overview.js";
 import { paranoiaLevel } from "./paranoia.js";
 import { serializeLinks, splitVarTokens } from "./seclang.js";
+import { omitConfiguredSettings, settingsContext, settingsPageHtml, settingSpec, withoutSettings } from "./settings.js";
 import {
   countLabel,
   countRoles,
@@ -319,11 +320,11 @@ function runsChip(names, sourceName) {
 }
 
 function ruleCount(doc) {
-  return (doc?.pieces || []).filter((piece) => piece.type === "rule").length;
+  return (doc?.pieces || []).filter((piece) => piece.type === "rule" && piece.links?.[0]?.kind !== "config").length;
 }
 
 function rulePlace(doc, piece) {
-  const rules = (doc?.pieces || []).filter((item) => item.type === "rule");
+  const rules = (doc?.pieces || []).filter((item) => item.type === "rule" && item.links?.[0]?.kind !== "config");
   const index = rules.findIndex((item) => item.uid === piece.uid);
   return { index: index + 1, total: rules.length };
 }
@@ -362,7 +363,7 @@ function navSources(state, docs, listed, engineName) {
       const meta = sourceMeta(doc.name);
       const count = ruleCount(doc);
       const current = onSource === doc.id && (!engineName || currentName === engineName);
-      return navButton(current, `data-nav="source" data-id="${esc(doc.id)}"${engineAttr}`, `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}${statusIconFor(state, doc)}`, navCount(countRoles(doc)), doc.dirty, Boolean(listed && !listed.has(doc.name)), count > 1 ? `${count} rules in one source` : "");
+      return navButton(current, `data-nav="source" data-id="${esc(doc.id)}"${engineAttr}`, `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}${statusIconFor(state, doc)}`, navCount(withoutSettings(countRoles(doc))), doc.dirty, Boolean(listed && !listed.has(doc.name)), count > 1 ? `${count} rules in one source` : "");
     }).join("");
     const key = engineName ? `nav:${engineName}:${chapter}` : `nav:${chapter}`;
     const open = chapter === "Engine configuration" || chapter === "Your rules" || group.some((doc) => doc.id === onSource);
@@ -401,12 +402,12 @@ export function navHtml(state) {
     });
     const shown = buckets.find((item) => item.engine.name === currentName) || buckets[0];
     const place = enginePlace(shown.engine);
-    const body = shown.docs.length ? navSources(state, shown.docs, shown.names, shown.engine.name) : hint("This engine's rule set has no sources in the namespace.");
+    const body = `${settingsLink(state.view.name === "settings", shown.engine.name)}${shown.docs.length ? navSources(state, shown.docs, shown.names, shown.engine.name) : hint("This engine's rule set has no sources in the namespace.")}`;
     html += navBlock("Applied", folder(state, `nav-engine:${shown.engine.name}`, true, `<span class="pf-v6-c-nav__section-title">${esc(shown.engine.name)}${engineMark(state, shown.engine)}</span>`, `<p class="studio-fold__meta">${esc(place.gateway)} · ${esc(place.ruleset)}</p>${body}`, "studio-fold--nav"));
     const rest = ordered.filter((doc) => !assigned.has(doc.name));
     if (rest.length) html += navBlock("Not assigned", folder(state, "nav-engine:unassigned", false, `<span class="pf-v6-c-nav__section-title">Not assigned</span><span class="pf-v6-c-badge pf-m-read">${rest.length}</span>`, navSources(state, rest, listed, ""), "studio-fold--nav"), "loose");
   } else {
-    html += navBlock("Rules", navSources(state, ordered, listed, ""));
+    html += navBlock("Rules", `${settingsLink(state.view.name === "settings")}${navSources(state, ordered, listed, "")}`);
   }
   html += navBlock("Reference data", `<ul class="pf-v6-c-nav__list" role="list">${referenceNav(state)}</ul>`, "tool");
   const orderLabel = state.clusterEngine?.ruleset ? `Rule set ${esc(state.clusterEngine.ruleset)}` : "Rule set order";
@@ -415,10 +416,29 @@ export function navHtml(state) {
   return html;
 }
 
+function settingsLink(current, engineName = "") {
+  const engineAttr = engineName ? ` data-engine="${esc(engineName)}"` : "";
+  return `<ul class="pf-v6-c-nav__list" role="list">${navButton(current, `data-nav="settings"${engineAttr}`, "Settings")}</ul>`;
+}
+
+function settingsHtml(state) {
+  const engine = state.clusterEngine || (state.clusterEngines || [])[0] || null;
+  const ruleset = ruleSetDoc(state);
+  const place = engine ? enginePlace(engine) : null;
+  return settingsPageHtml({
+    title: engine?.name || ruleset?.name || "Engine",
+    place: place ? `${place.gateway} · rule set ${place.ruleset}` : (ruleset ? `Rule set ${ruleset.name}` : ""),
+    context: settingsContext(state.ws, ruleset),
+    blockedMessage: engine && !ruleset ? `${engine.name} has no rule set in this namespace.` : "",
+  });
+}
+
 export function viewHtml(state) {
   if (!state.ws) return welcomeHtml(state);
   if (state.query.trim()) return searchHtml(state);
   switch (state.view.name) {
+    case "settings":
+      return settingsHtml(state);
     case "source":
       return sourceHtml(state);
     case "editor":
@@ -501,7 +521,7 @@ function overviewHtml(state) {
     const mark = names ? (names.has(doc.name) ? " studio-in" : " studio-out") : "";
     const count = ruleCount(doc);
     const bundled = count > 1 ? chip(`${count} rules, one source`, "score") : "";
-    const status = names ? `<div class="pf-v6-l-flex pf-m-space-items-sm">${runsChip(names, doc.name)}${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(countRoles(doc)))}</span></div>` : `<div class="pf-v6-l-flex pf-m-space-items-sm">${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(countRoles(doc)))}</span></div>`;
+    const status = names ? `<div class="pf-v6-l-flex pf-m-space-items-sm">${runsChip(names, doc.name)}${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(withoutSettings(countRoles(doc))))}</span></div>` : `<div class="pf-v6-l-flex pf-m-space-items-sm">${bundled}<span class="pf-v6-c-badge pf-m-read">${esc(countLabel(withoutSettings(countRoles(doc))))}</span></div>`;
     const body = `<div class="pf-v6-c-card__title"><h3 class="pf-v6-c-card__title-text">${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}${statusIconFor(state, doc)}</h3></div><div class="pf-v6-c-card__body studio-stack"><p>${esc(meta.blurb)}</p>${status}</div>`;
     const engineAttr = engineName ? ` data-engine="${esc(engineName)}"` : "";
     if (!names) return `<button class="pf-v6-c-card pf-m-clickable studio-card" type="button" data-nav="source" data-id="${esc(doc.id)}"${engineAttr}>${body}</button>`;
@@ -575,9 +595,15 @@ function sourceHtml(state) {
   const doc = findDoc(state.ws, state.view.docId);
   if (!doc || doc.kind !== "RuleSource") return `<p>This source is no longer in the workspace.</p>`;
   const meta = sourceMeta(doc.name);
-  const filter = state.filters[doc.id] || defaultFilter(doc);
-  const counts = countRoles(doc);
-  const sections = sectionsFor(doc, filter);
+  let filter = state.filters[doc.id] || defaultFilter(doc);
+  const rawCounts = countRoles(doc);
+  const hiddenSettings = rawCounts.config || 0;
+  const counts = withoutSettings(rawCounts);
+  let sections = omitConfiguredSettings(sectionsFor(doc, filter));
+  if (!sections.length && filter === "setup" && counts.signal) {
+    filter = "signals";
+    sections = omitConfiguredSettings(sectionsFor(doc, filter));
+  }
   const filters = [
     ["signals", "Protection", counts.signal || 0],
     ["setup", "Setup", (counts.setup || 0) + (counts.config || 0)],
@@ -589,7 +615,7 @@ function sourceHtml(state) {
   const crs = meta.chapter === "Attacks" || meta.chapter === "Protocol" || meta.chapter === "Responses";
   const targets = otherSources(state.ws, doc);
   let body = "";
-  if (!sections.length) body = hint("Nothing in this view.");
+  if (!sections.length) body = hiddenSettings ? "" : hint("Nothing in this view.");
   for (const section of sections) {
     if (section.title) {
       body += `<div class="studio-stack"><h2 class="pf-v6-c-title pf-m-xl">${esc(section.title)}</h2>${section.note ? hint(esc(section.note)) : ""}</div>`;
@@ -612,7 +638,7 @@ function sourceHtml(state) {
     ? `<div class="pf-v6-c-alert pf-m-info" aria-label="Upstream rules"><p class="pf-v6-c-alert__title">This file is upstream Core Rule Set text. A rule added here is exported inside that text. A virtual patch stays in its own source and is easier to remove once the upstream rules cover the same attack.</p><div class="pf-v6-c-alert__action">${button("pf-m-link", `data-action="incident"`, "Write a virtual patch")}</div></div>`
     : isStudioRule(doc.name) ? hint("Delete removes a rule from the export. Deleting the last rule in a virtual patch also removes that patch from the rule set.") : "";
   return `<div class="studio-page">
-    ${pageHead(esc(isBaseConfiguration(doc.name, doc) ? "Engine configuration" : meta.chapter), `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}${statusIconFor(state, doc)}`, esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
+    ${pageHead(esc(isBaseConfiguration(doc.name, doc) ? "Engine configuration" : meta.chapter), `${esc(meta.title)}${engineModeIcon(directiveMode([doc]))}${statusIconFor(state, doc)}`, esc(meta.blurb), `${hint(`Kubernetes name <code>${esc(doc.name)}</code>${doc.namespace ? ` in ${esc(doc.namespace)}` : ""}`)}<div class="pf-v6-l-flex pf-m-space-items-sm">${hiddenSettings ? button("pf-m-secondary", `data-nav="settings"`, "Engine settings") : ""}${button("pf-m-primary", `data-action="create" data-id="${esc(doc.id)}"`, "Create a rule here")}${button("pf-m-secondary", `data-action="export-doc" data-id="${esc(doc.id)}"`, "Download this source")}</div>${hiddenSettings ? hint("Engine settings for this source are on the Engine page.") : ""}${bundled ? "" : membership}${note}${filterBar}${hiddenNote ? hint(esc(hiddenNote)) : ""}${filter === "scaffold" ? hint("These rules skip ahead or mark a section. They are not the checks that score or block a request.") : ""}`)}
     ${bundled ? `<section class="studio-bundle${listed ? (listed.has(doc.name) ? " studio-in" : " studio-out") : ""}"><header class="studio-bundle__head"><div><p class="studio-kicker">One source</p><h2 class="pf-v6-c-title pf-m-xl">${esc(meta.title)}</h2><p>${esc(bundleLead(doc))}${listed ? (listed.has(doc.name) ? " Both run." : " Neither runs until you add the source.") : ""}${splitHint(targets)}</p></div><div class="studio-bundle__actions">${listed ? `${runsChip(listed, doc.name)}${runsButton(listed, doc.name, count)}` : chip(`${count} rules, one source`, "score")}${bundleModeButtons(doc)}</div></header>${body}</section>` : body}
   </div>`;
 }
@@ -1025,8 +1051,9 @@ function conditionBlock(ed) {
 }
 
 function configForm(link) {
-  if (link.directive === "SecRuleEngine") {
-    return block(esc(CONFIG_TITLES.SecRuleEngine), choiceGrid([["On", "Enforce", "Matches can block."], ["DetectionOnly", "Watch", "Matches are logged and allowed."], ["Off", "Off", "Rules are not evaluated."]].map(([id, label, detail]) => choice(link.argsRaw === id, `data-action="engine" data-value="${id}"`, `${engineModeIcon(id)}${label}`, detail))));
+  const spec = settingSpec(link.directive);
+  if (spec?.choices) {
+    return block(esc(CONFIG_TITLES[link.directive] || spec.directive), choiceGrid(spec.choices.map(([id, label, detail]) => choice(link.argsRaw === id, `data-action="engine" data-value="${esc(id)}"`, `${link.directive === "SecRuleEngine" ? engineModeIcon(id) : ""}${label}`, detail))));
   }
   if (/Access$/.test(link.directive) || /LimitAction$/.test(link.directive)) {
     return block(esc(CONFIG_TITLES[link.directive] || link.directive), formGroup("Value", input(`data-bind="argsRaw" value="${esc(link.argsRaw)}"`)));

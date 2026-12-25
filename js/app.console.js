@@ -10,6 +10,7 @@ import { compileSecLang, replayRequest, replaySummary } from "./replay.js";
 import { cloneLinks, emptyActions, serializeLinks, splitRules, splitVarTokens, suggestId } from "./seclang.js";
 import { describeScores, sentenceFor, titleFor } from "./summary.js";
 import { isBaseConfiguration, isStudioRule, sourceMeta } from "./catalog.js";
+import { addEngineSetting } from "./settings.js";
 import { HOST_SOURCE, clusterContextAction, describeHostContext, engineActionText, engineBindings, hostMessageOk, readinessMap, savedClusterMatches, yamlFromClusterItems } from "./cluster.js";
 import { installSidebarResize } from "./sidebar.js";
 import { engineBarHtml, navHtml, viewHtml } from "./views.console.js";
@@ -1110,9 +1111,21 @@ function leaveIncident() {
 function leaveEditor() {
   if (editorDirty() && !confirm("Discard unsaved edits to this rule?")) return false;
   const docId = state.editor?.docId;
+  const from = state.editor?.from;
   state.editor = null;
-  state.view = docId ? { name: "source", docId } : { name: "overview" };
+  state.view = from === "settings" ? { name: "settings" } : docId ? { name: "source", docId } : { name: "overview" };
   return true;
+}
+
+function showEditorHome(doc) {
+  const from = state.editor?.from;
+  state.editor = null;
+  if (from === "settings") {
+    state.view = { name: "settings" };
+    render();
+    return;
+  }
+  showSource(doc.id);
 }
 
 function saveEditor({ stay = false } = {}) {
@@ -1167,7 +1180,7 @@ function saveEditor({ stay = false } = {}) {
     text = parsed.length === 1 ? text : parsed[0].text;
   } else {
     if (!ed.isNew && JSON.stringify(ed.links) === ed.baseline) {
-      if (!stay && doc) showSource(doc.id);
+      if (!stay && doc) showEditorHome(doc);
       return true;
     }
     const first = ed.links[0];
@@ -1220,7 +1233,7 @@ function saveEditor({ stay = false } = {}) {
   if (!stay) {
     const wrote = publishSaved(doc);
     if (!wrote) toast("Saved in this workspace. Export the YAML to apply it.");
-    showSource(doc.id);
+    showEditorHome(doc);
   }
   return true;
 }
@@ -1511,9 +1524,29 @@ function onClick(event) {
     return;
   }
   if (action === "open") {
-    const doc = docForUid(el.dataset.id) || findDoc(state.ws, state.view.docId);
+    const fromSettings = state.view.name === "settings";
+    const doc = docForUid(el.dataset.id) || findDoc(state.ws, el.dataset.doc || state.view.docId);
     const piece = findPiece(doc, el.dataset.id);
     if (doc && piece) openPiece(doc, piece);
+    if (fromSettings && state.editor) state.editor.from = "settings";
+    return;
+  }
+  if (action === "add-setting") {
+    ensureWorkspace();
+    const ruleset = selectedRuleSet();
+    if (!ruleset && selectedEngine()) {
+      toast(missingEngineRuleSet() || "This engine has no rule set.");
+      return;
+    }
+    const added = addEngineSetting(state.ws, ruleset, { directive: el.dataset.directive, value: el.dataset.value || "" });
+    if (!added) {
+      toast("That setting is already configured.");
+      return;
+    }
+    persist();
+    openPiece(added.doc, added.piece);
+    if (state.editor) state.editor.from = "settings";
+    publishDocs([added.doc, selectedRuleSet()].filter(Boolean), "Added the setting.");
     return;
   }
   if (action === "open-exceptions") {

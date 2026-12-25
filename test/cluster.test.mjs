@@ -170,7 +170,11 @@ spec:
   assert.match(html, /aria-label="Detection only"/);
   const base = ws.docs.find((doc) => doc.name === "base-rules");
   const source = viewHtml({ ...state, view: { name: "source", docId: base.id } });
-  assert.match(source, /Rule engine/);
+  assert.match(source, /Engine settings/);
+  assert.equal(source.includes(">Rule engine<"), false);
+  const settings = viewHtml({ ...state, view: { name: "settings" } });
+  assert.match(settings, /Rule engine/);
+  assert.match(settings, /Not configured/);
   assert.match(source, /aria-label="Detection only"/);
   const builder = viewHtml({
     ...state,

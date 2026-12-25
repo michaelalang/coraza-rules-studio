@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Rule Studio">
+  <defs>
+    <linearGradient id="studio" x1="8" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2b9af3"/>
+      <stop offset="1" stop-color="#004d99"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#studio)"/>
+  <path fill="#fff" d="M32 11.2 48.6 17.8v14.8c0 10.2-6.6 17-16.6 20.4-10-3.4-16.6-10.2-16.6-20.4V17.8L32 11.2z"/>
+  <path fill="none" stroke="#0066cc" stroke-width="3.2" stroke-linecap="round" d="M23 29.2h18M23 36h18M23 42.8h11"/>
+</svg>

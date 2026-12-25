@@ -26,6 +26,7 @@ COPY js /usr/local/apache2/htdocs/js
 COPY package.json /usr/local/apache2/htdocs/package.json
 COPY vendor /usr/local/apache2/htdocs/vendor
 COPY rules.yml /usr/local/apache2/htdocs/examples/rules.yaml
+COPY img/rule-studio.svg /usr/local/apache2/htdocs/img/rule-studio.svg
 COPY server /opt/studio/server
 COPY httpd/nocache.conf /etc/httpd/conf.d/nocache.conf
 COPY httpd/api.conf /etc/httpd/conf.d/api.conf

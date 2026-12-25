@@ -65,6 +65,18 @@
   flex: 0 0 auto;
 }
 
+.studio-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.studio-brand__mark {
+  display: block;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
 .pf-v6-c-masthead__content {
   display: flex;
   flex: 1 1 auto;
@@ -359,6 +371,25 @@
   flex: 1 1 100%;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.studio-settings {
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--pf-t--global--border--color--default, #d2d2d2);
+}
+
+.studio-setting p {
+  margin: 0.15rem 0 0;
+  color: #6a6e73;
 }
 
 .studio-controls {

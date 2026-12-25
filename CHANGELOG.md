@@ -2,16 +2,21 @@
 
 ## Unreleased
 
+## v0.0.10
+
 ### Added
 
+- The Engine page lists settings. Configured settings stay on that page, and every engine setting that is not configured yet can be added. The setting is still saved in the engine configuration source.
 - The overview has a paranoia slider from 1 to 4. The chosen level sets detection paranoia and blocking paranoia together, so rules written for that level and below run and their scores can block. A detection value that copies the blocking level is left alone.
 - The overview has Enforce, Watch, and Off buttons for the WAF mode, next to the paranoia slider.
+- The standalone page shows a Rule Studio icon in the browser tab and beside the name in the header. The larger mark is the head icon in the README.
 
 ### Changed
 
 - The Kubernetes config file chooser lists every file, including `~/.kube/config`, which has no extension.
 - Nested groups under Applied, Not assigned, and the other arrow sections are indented. The arrows stay.
 - Standalone and the OpenShift console share the overview paranoia slider and WAF mode buttons.
+- Build and run instructions use `v0.0.10` and `v0.0.10-ocp`.
 
 ## v0.0.9
 

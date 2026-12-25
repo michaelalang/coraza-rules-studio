@@ -1,15 +1,21 @@
-# Rule Studio state
+![Rule Studio](img/rule-studio-large.svg)
 
-Rule Studio is a no-build vanilla ESM UI in `rules-studio/` for authoring Coraza operator CRs (`waf.k8s.coraza.io/v1alpha1`): RuleSource, RuleData, and RuleSet. SecLang stays out of the forms. Untouched rule text round-trips; only edited rules are regenerated. Validation and request replay are not built. The SecLang preview says they will live there.
+# Rule Studio
+
+Rule Studio is a no-build vanilla ESM UI in `rules-studio/` for authoring Coraza operator CRs (`waf.k8s.coraza.io/v1alpha1`): RuleSource, RuleData, and RuleSet. SecLang stays out of the forms. Untouched rule text round-trips; only edited rules are regenerated.
+
+## Version 0.0.10
+
+0.0.10 adds the Engine settings page, the overview paranoia slider and Enforce, Watch, and Off controls, a kubeconfig chooser that can see `~/.kube/config`, and the standalone icon. The release notes are in [CHANGELOG.md](CHANGELOG.md) under v0.0.10.
 
 ## Run
 
 Both images build from this branch. `Dockerfile.standalone` serves the studio and the cluster proxy. `Dockerfile.console` serves the OpenShift console plugin and the studio page that the console mounts.
 
 ```sh
-podman build -f Dockerfile.standalone -t quay.io/rhn_support_milang/rules-studio:v0.0.9
-podman build -f Dockerfile.console -t quay.io/rhn_support_milang/rules-studio:v0.0.9-ocp
-podman run -d --name rules-studio --rm --replace -p 8080:8080 quay.io/rhn_support_milang/rules-studio:v0.0.9
+podman build -f Dockerfile.standalone -t quay.io/rhn_support_milang/rules-studio:v0.0.10
+podman build -f Dockerfile.console -t quay.io/rhn_support_milang/rules-studio:v0.0.10-ocp
+podman run -d --name rules-studio --rm --replace -p 8080:8080 quay.io/rhn_support_milang/rules-studio:v0.0.10
 ```
 
 ## Layout
@@ -87,8 +93,4 @@ An empty source is removed from the workspace and from every RuleSet. Unsaved ed
 - brotli value-mode virtual patch
 - `injectYaml` keeps the loaded RuleSet and adds the new source after `base-rules`
 - `extractPiece` / `movePiece` on the header-limits rules
-
-## Not done
-
-- SecLang compilation and request replay
 
